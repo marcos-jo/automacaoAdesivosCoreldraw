@@ -166,33 +166,61 @@ export async function inspectPDF(bytes) {
     return {pages:pages.length,dimensions,fonts:[...fonts].map(([name,embedded])=>({name,embedded}))};
 }
 
-export async function convertWord(file,{signal,executable,resolveExecutable,runner=runOffice,tempRoot=tmpdir(),timeoutMs}={}) {
-    if(!isWordPath(file))throw Error('Selecione um arquivo Word .docx ou .doc em um disco local.');
-    let folder;
+export async function convertWord(file,options={}) {
+    const results=await convertWordBatch([{index:0,file}],options);
+    return results.get(0);
+}
+
+// O chamador agrupa somente documentos que usam o mesmo filtro de entrada.
+export async function convertWordBatch(items,{signal,executable,resolveExecutable,runner=runOffice,tempRoot=tmpdir(),timeoutMs,maxBytes=Infinity}={}) {
+    let folder,activeIndex;
     try {
         if(signal?.aborted)throw canceled();
-        const original=await boundedRead(file,WORD_LIMIT);
-        const source=inspectWord(original,path.extname(file).toLowerCase());
+        folder=await mkdtemp(path.join(tempRoot,'4printshops-word-'));
+        const profile=path.join(folder,'profile'),out=path.join(folder,'out');
+        await mkdir(path.join(profile,'user'),{recursive:true});
+        await mkdir(out);
+        await writeFile(path.join(profile,'user','registrymodifications.xcu'),safeProfile,{flag:'wx'});
+        const prepared=[];
+        for(const {file,index} of items) {
+            activeIndex=index;
+            if(signal?.aborted)throw canceled();
+            if(!isWordPath(file))throw Error('Selecione um arquivo Word .docx ou .doc em um disco local.');
+            const ext=path.extname(file).toLowerCase();
+            const original=await boundedRead(file,WORD_LIMIT);
+            const source=inspectWord(original,ext);
+            const stem=items.length===1?'documento':'documento-'+index;
+            const input=path.join(folder,stem+ext);
+            await writeFile(input,original,{flag:'wx'});
+            prepared.push({index,file,input,source,digest:hash(original),output:path.join(out,stem+'.pdf')});
+        }
+        activeIndex=items[0].index;
         let office;
         if(!executable&&resolveExecutable){office=await resolveExecutable();executable=office.executable;}
         executable??=await findLibreOffice();
         if(signal?.aborted)throw canceled();
-        folder=await mkdtemp(path.join(tempRoot,'4printshops-word-'));
-        const profile=path.join(folder,'profile'),out=path.join(folder,'out'),input=path.join(folder,'documento'+path.extname(file).toLowerCase());
-        await mkdir(path.join(profile,'user'),{recursive:true});await mkdir(out);
-        await writeFile(path.join(profile,'user','registrymodifications.xcu'),safeProfile,{flag:'wx'});
-        await writeFile(input,original,{flag:'wx'});
         const options=Object.fromEntries(Object.entries({UseLosslessCompression:true,ReduceImageResolution:false,IsSkipEmptyPages:false,ExportFormFields:false,IsAddStream:false}).map(([k,v])=>[k,{type:'boolean',value:String(v)}]));
-        const args=['-env:UserInstallation='+pathToFileURL(profile).href,'--headless','--nologo','--nodefault','--nofirststartwizard','--norestore','--infilter='+(source.legacy?'MS Word 97':'Office Open XML Text'),'--convert-to','pdf:writer_pdf_Export:'+JSON.stringify(options),'--outdir',out,input];
+        const args=['-env:UserInstallation='+pathToFileURL(profile).href,'--headless','--nologo','--nodefault','--nofirststartwizard','--norestore','--infilter='+(prepared[0].source.legacy?'MS Word 97':'Office Open XML Text'),'--convert-to','pdf:writer_pdf_Export:'+JSON.stringify(options),'--outdir',out,...prepared.map(item=>item.input)];
         await runner(executable,args,{signal,timeoutMs,cwd:folder,env:office?.env?{...office.env,PYTHONPYCACHEPREFIX:path.join(folder,'python-cache')}:undefined});
-        if(signal?.aborted)throw canceled();
-        let bytes;try{bytes=await boundedRead(path.join(out,'documento.pdf'),PDF_LIMIT);}catch{throw Error('Nenhum PDF válido foi produzido. O Word pode estar protegido por senha, danificado ou não ser compatível.');}
-        const report=await inspectPDF(bytes);
-        if(hash(await boundedRead(file,WORD_LIMIT))!==hash(original))throw Error('O Word original mudou durante a conversão. Importe novamente.');
-        if(signal?.aborted)throw canceled();
-        return {name:path.basename(file).replace(/\.(docx|doc)$/i,'')+'_WORD.pdf',bytes:new Uint8Array(bytes),report:{...source,...report}};
-    } catch(error) {
-        if(error.code==='ENOENT'||error.code==='EACCES'||error.code==='EPERM')throw Error('Não foi possível ler o Word. Confira se o arquivo existe e se você tem permissão.');
+        const results=new Map();
+        let total=0;
+        for(const {index,file,source,digest,output} of prepared) {
+            activeIndex=index;
+            if(signal?.aborted)throw canceled();
+            let bytes;
+            try{bytes=await boundedRead(output,PDF_LIMIT);}
+            catch{throw Error('Nenhum PDF válido foi produzido. O Word pode estar protegido por senha, danificado ou não ser compatível.');}
+            total+=bytes.length;
+            if(total>maxBytes)throw Error('Os arquivos preparados ultrapassam 512 MiB. Divida a seleção.');
+            const report=await inspectPDF(bytes);
+            if(hash(await boundedRead(file,WORD_LIMIT))!==digest)throw Error('O Word original mudou durante a conversão. Importe novamente.');
+            if(signal?.aborted)throw canceled();
+            results.set(index,{name:path.basename(file,path.extname(file))+'_WORD.pdf',bytes:new Uint8Array(bytes),report:{...source,...report}});
+        }
+        return results;
+    } catch(cause) {
+        const error=['ENOENT','EACCES','EPERM'].includes(cause.code)?Error('Não foi possível ler o Word. Confira se o arquivo existe e se você tem permissão.'):cause;
+        if(items.length>1)error.wordIndex=activeIndex;
         throw error;
     } finally {
         if(folder)try{await rm(folder,{recursive:true,force:true,maxRetries:4,retryDelay:200});}catch{throw Error('Não foi possível limpar a pasta temporária da importação: '+folder);}

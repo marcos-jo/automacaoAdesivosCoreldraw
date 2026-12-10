@@ -1,6 +1,6 @@
 import {lstat} from 'node:fs/promises';
 import path from 'node:path';
-import {convertWord,readImportFile} from './word-import.mjs';
+import {convertWord,convertWordBatch,readImportFile} from './word-import.mjs';
 
 export const IMPORT_TOTAL=512*1024*1024;
 export async function readImportedFiles(paths,{signal,convert=convertWord,wordOptions={},onSelection=()=>{},onProgress=()=>{},onEntry=()=>{}}={}) {
@@ -19,6 +19,16 @@ export async function readImportedFiles(paths,{signal,convert=convertWord,wordOp
             if(inputTotal>IMPORT_TOTAL)throw Error('A seleção ultrapassa o limite de 512 MiB.');
         }catch(error){if(!signal?.aborted)await onProgress(index,'failed');throw error;}
     }
+    const groups=new Map(),prepared=new Map();
+    if(convert===convertWord) {
+        for(const [index,file] of paths.entries()) {
+            const ext=path.extname(file).toLowerCase();
+            if(ext!=='.doc'&&ext!=='.docx')continue;
+            if(!groups.has(ext))groups.set(ext,[]);
+            groups.get(ext).push({index,file});
+        }
+    }
+    let pendingBytes=0;
     const result=[];let total=0;
     for(const [index,file] of paths.entries()) {
         if(signal?.aborted)throw Error('Importação cancelada.');
@@ -26,15 +36,31 @@ export async function readImportedFiles(paths,{signal,convert=convertWord,wordOp
             let entry;
             await onProgress(index,/\.docx?$/i.test(file)?'word':/\.pdf$/i.test(file)?'pdf':'image');
             if(/\.docx?$/i.test(file)) {
-                const converted=await convert(file,{...wordOptions,signal});
+                const group=groups.get(path.extname(file).toLowerCase());
+                if(group?.length>1 && index===group[0].index) {
+                    const batch=await convertWordBatch(group,{...wordOptions,signal,maxBytes:IMPORT_TOTAL-total-pendingBytes});
+                    for(const [position,item] of batch) {
+                        prepared.set(position,item);
+                        pendingBytes+=item.bytes.length;
+                    }
+                }
+                let converted=prepared.get(index);
+                if(converted) {
+                    prepared.delete(index);
+                    pendingBytes-=converted.bytes.length;
+                }else converted=await convert(file,{...wordOptions,signal});
                 entry={name:converted.name,bytes:converted.bytes,wordReport:{...converted.report,originalName:path.basename(file)}};
             }else entry={name:path.basename(file),bytes:new Uint8Array(await readImportFile(file,IMPORT_TOTAL))};
             total+=entry.bytes.length;
-            if(total>IMPORT_TOTAL)throw Error('Os arquivos preparados ultrapassam 512 MiB. Divida a seleção.');
+            if(total+pendingBytes>IMPORT_TOTAL)throw Error('Os arquivos preparados ultrapassam 512 MiB. Divida a seleção.');
             if(signal?.aborted)throw Error('Importação cancelada.');
             await onEntry(index,entry);
             result.push(entry);
-        }catch(error){if(!signal?.aborted)await onProgress(index,'failed');throw Error(path.basename(file)+' — '+error.message);}
+        }catch(error){
+            const failed=error.wordIndex??index;
+            if(!signal?.aborted)await onProgress(failed,'failed');
+            throw Error(path.basename(paths[failed])+' — '+error.message);
+        }
     }
     if(signal?.aborted)throw Error('Importação cancelada.');
     return result;

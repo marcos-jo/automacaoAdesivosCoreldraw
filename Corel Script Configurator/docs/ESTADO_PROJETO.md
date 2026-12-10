@@ -1,5 +1,11 @@
 # 4PrintShops — Estado do projeto e passagem de contexto
 
+## 10/12/2026 - Word em lote no fluxo Importar
+
+Uma chamada ao LibreOffice por grupo com o mesmo filtro de entrada. As cópias temporárias recebem nomes pelo índice da seleção. Cada saída passa pela leitura limitada, inspeção do PDF e verificação do original. O fluxo usa o perfil protegido e o resolvedor de integridade existentes.
+
+Passaram os 30 testes de importação Word, seleção mista e progresso. O teste focal cobre nomes iguais em pastas diferentes, um PDF intercalado, saídas geradas em ordem inversa e a segunda saída Word ausente. No checkout, o botão Importar produziu duas miniaturas com uma única chamada. A reabertura confirmou uma página e o texto esperado em cada posição. No ensaio de falha após o retorno do conversor, o importador identificou o segundo DOCX, publicou falha no índice 1, entregou zero entradas e o editor permaneceu fechado. A indicação visual exclusiva em uma linha ainda precisa de conferência. Temporários do ensaio removidos.
+
 ## 19/11/2026 — Homologação operacional confirmada; encerramento documental da .42
 
 Operador confirmou funcionamento prático e sucesso da atualização .41→.42, aprovando o gerenciamento geral de tamanhos no escopo planejado. Concluída a pendência de homologação operacional desse escopo registrada em 18/11; histórico anterior mantido. Não houve novo teste funcional automatizado hoje e não se declara estabilidade integral do aplicativo.

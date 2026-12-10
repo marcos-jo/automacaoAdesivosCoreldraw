@@ -1,5 +1,9 @@
 # 4PrintShops — Contexto Atual e Passagem de Trabalho
 
+## 10/12/2026 - Importação Word em lote no checkout
+
+Na base local `5e08f11`, o botão Importar agrupa documentos Word do mesmo formato por seleção. Os ensaios de desenvolvimento passaram. Próximo passo: verificação independente no checkout, incluindo a identificação visual do item que falhou. Evidências em [Estado do projeto](ESTADO_PROJETO.md). A experimental instalada continua na .42. Mudança local, sem commit.
+
 ## 23/11/2026 — Checkpoint após MIG-005B2 e decisões atuais
 
 Operador autorizou um único commit local de `scripts/dev-environment.ps1` e deste contexto, com a mensagem `chore(dev): registra validacoes e continuidade da migracao SSD`. Base inicial conferida: workspace/diretório efetivo/raiz Git `D:\Dev\4PrintShops`, branch `main`, HEAD `19a5930a092b669c534922c1d13fd137a0b996c7`, somente esses dois arquivos pendentes e stage vazio. Push não autorizado nesta etapa. Marcos MIG-004B2B2 (parâmetro `-SourcePath`, diagnósticos positivos/negativos e isolamento), MIG-004B2B3 (modo restrito `MigrationChecks`, 12 testes unitários aprovados) e MIG-005B2 (seis arquivos de instaladores copiados/verificados, sem liberação operacional) já detalhados abaixo; não houve nova execução desses diagnósticos/testes neste checkpoint.

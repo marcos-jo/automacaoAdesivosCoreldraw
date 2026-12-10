@@ -69,3 +69,50 @@ test('processo real sem shell tem deadline e cancelamento, sem matar processos a
     const controller=new AbortController(),running=runOffice(process.execPath,['-e','setInterval(()=>{},1000)'],{signal:controller.signal});setTimeout(()=>controller.abort(),100);
     await assert.rejects(running,/cancelada/);
 });
+import {mkdir} from 'node:fs/promises';
+import {readImportedFiles} from '../desktop/import-files.mjs';
+
+for(const missingSecond of [false,true]) {
+    test('lote Word com nomes iguais, seleção mista e saídas em ordem inversa: '+(missingSecond?'segunda ausente':'sucesso'),()=>temp(async folder=>{
+        const files=['origem1/igual.docx','meio.pdf','origem2/igual.docx','final.docx'].map(name=>path.join(folder,name));
+        await mkdir(path.dirname(files[0]));
+        await mkdir(path.dirname(files[2]));
+        const sources=[createWordFixture({font:'Arial'}),await pdfBytes(),createWordFixture({font:'Times'}),createWordFixture({font:'Calibri'})];
+        await Promise.all(files.map((file,i)=>writeFile(file,sources[i])));
+        let calls=0;
+        const failed=[],emitted=[];
+        const runner=async(_exe,args,{cwd})=>{
+            calls++;
+            const inputs=args.slice(args.indexOf('--outdir')+2);
+            assert.equal(inputs.length,3);
+            for(const position of [2,1,0]) {
+                const index=[0,2,3][position];
+                const input=path.resolve(cwd,inputs[position]);
+                assert.deepEqual(await readFile(input),sources[index]);
+                if(missingSecond&&index===2)continue;
+                const pdf=await PDFDocument.create();
+                pdf.addPage([200+index,300]);
+                await writeFile(path.join(cwd,'out',path.parse(input).name+'.pdf'),await pdf.save());
+            }
+        };
+        const imported=readImportedFiles(files,{wordOptions:{tempRoot:folder,executable:'fake',runner},
+            onProgress:(index,state)=>{if(state==='failed')failed.push(index);},
+            onEntry:index=>emitted.push(index)});
+        if(missingSecond){
+            await assert.rejects(imported,/igual\.docx.*Nenhum PDF/);
+            assert.deepEqual(failed,[2]);
+            assert.deepEqual(emitted,[]);
+        }else{
+            const entries=await imported;
+            assert.deepEqual(emitted,[0,1,2,3]);
+            assert.deepEqual(Buffer.from(entries[1].bytes),sources[1]);
+            for(const i of [0,2,3]){
+                const pdf=await PDFDocument.load(entries[i].bytes);
+                assert.equal(pdf.getPages()[0].getWidth(),200+i);
+                assert.equal(entries[i].wordReport.originalName,path.basename(files[i]));
+            }
+        }
+        assert.equal(calls,1);
+        assert.equal((await readdir(folder)).some(name=>name.startsWith('4printshops-word-')),false);
+    }));
+}
