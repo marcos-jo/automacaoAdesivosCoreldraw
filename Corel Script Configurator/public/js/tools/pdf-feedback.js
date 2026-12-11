@@ -2,8 +2,8 @@
 export function mensagemPDF(erro, { uniao = false } = {}) {
     const codigo = erro?.codigo;
     const mensagens = {
-        PDF_RESTRITO: ['PDF protegido', 'Este PDF não pode ser unido. Remova-o da lista.'],
-        PDF_SENHA: ['PDF com senha', 'A abertura exige senha. Remova-o da lista; este fluxo não recebe senhas.'],
+        PDF_RESTRITO: ['PDF com restrições', 'O PDF abre para leitura, mas tem restrições de montagem, edição ou cópia.'],
+        PDF_SENHA: ['PDF com senha', 'A abertura deste PDF exige senha.'],
         PDF_CRIPTOGRAFADO: ['PDF protegido', 'Este PDF usa uma proteção ainda não suportada. Remova-o da lista.'],
         PDF_CAMADAS_INCOMPATIVEIS: ['Camadas incompatíveis', 'Este PDF tem camadas incompatíveis. Remova-o da lista.'],
         PDF_INVALIDO: ['PDF inválido ou incompatível', 'Não foi possível ler este arquivo. Solicite outra cópia.'],

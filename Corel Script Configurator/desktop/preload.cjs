@@ -2,6 +2,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('desktop4PrintShops', Object.freeze({
     exportarImagens: (request,bytes) => ipcRenderer.invoke('image:export',request,bytes),
     salvarPDF: (bytes, nome) => ipcRenderer.invoke('pdf:save', bytes, nome),
+    liberarPdfSelecionado: token => ipcRenderer.send('pdf:owner-release',token),
+    autorizarLotePdf: (token,senhas) => ipcRenderer.invoke('pdf:owner-batch',token,senhas),
+    motorProprietario: token => ipcRenderer.invoke('pdf:owner-ready',token),
+    salvarCopiaAutorizada: (token,senha) => ipcRenderer.invoke('pdf:owner-save',token,senha),
     importarWord: () => ipcRenderer.invoke('word:import'),
     importarArquivos: (multiple,jobId) => ipcRenderer.invoke('files:import',multiple === true,jobId),
     observarImportacao:callback=>{

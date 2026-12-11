@@ -1,3 +1,4 @@
+import { oferecerRemocao } from './pdf-owner-queue.js';
 import { mostrarMensagemPDF } from './pdf-feedback.js';
 
 const mensagens = {
@@ -21,8 +22,8 @@ async function aguardar(promessa, signal) {
 
 // A conferência mantém uma cópia da seleção até que o operador decida combinar.
 export class PreparacaoConferencia {
-    constructor({ list, count, PDFCombinacao, PDFPreview, wordReports, changed = () => {}, removido = () => {}, prazo = 60_000 }) {
-        Object.assign(this, { list, count, PDFCombinacao, PDFPreview, wordReports, changed, removido, prazo });
+    constructor({ list, count, PDFCombinacao, PDFPreview, wordReports, autorizacao = null, changed = () => {}, removido = () => {}, prazo = 60_000 }) {
+        Object.assign(this, { list, count, PDFCombinacao, PDFPreview, wordReports, autorizacao, changed, removido, prazo });
         this.batch = null;
     }
     copiar(draft) {
@@ -45,10 +46,11 @@ export class PreparacaoConferencia {
             const state = document.createElement('div'); state.className = 'pdf-import-state'; state.textContent = 'Aguardando';
             const remove = document.createElement('button'); remove.type = 'button'; remove.hidden = true; remove.textContent = 'Remover da seleção';
             remove.setAttribute('aria-label', `Remover ${file.name} da seleção`);
-            const item = { row, thumb, state, remove, ready: false };
+            const item = { nome: file.name, row, thumb, state, remove, ready: false };
             remove.addEventListener('click', () => {
                 if (!this.current(batch) || !batch.finished || !item.error || item.excluded) return;
                 item.excluded = true;
+                if (item.ownerToken) globalThis.desktop4PrintShops?.liberarPdfSelecionado?.(item.ownerToken);
                 row.hidden = true;
                 this.update();
                 this.removido();
@@ -80,6 +82,7 @@ export class PreparacaoConferencia {
         if (!this.current(batch)) return false;
         const item = batch.items[index];
         if (!item || item.ready || item.error || item.processing) throw Error('Sequência de preparação inválida.');
+        item.ownerToken = file.ownerToken;
         item.processing = true;
         const draft = this.copiar(batch.draft);
         const host = document.createElement('div');
@@ -121,6 +124,9 @@ export class PreparacaoConferencia {
             if (this.current(batch)) {
                 error = timeout.signal.aborted ? timeout.signal.reason : error;
                 item.error = error;
+                if (error.codigo === 'PDF_SENHA' && batch.items.length === 1 && !draft.sources.length) {
+                    this.oferecerLeitura(file, item, batch);
+                }
                 item.row.dataset.falha = 'true';
                 item.thumb.setAttribute('aria-label', 'Miniatura indisponível');
                 const codigo = error.name === 'InvalidPDFException' ? 'PDF_INVALIDO' : error.codigo;
@@ -135,9 +141,81 @@ export class PreparacaoConferencia {
             if (this.current(batch)) this.update();
         }
     }
+    oferecerLeitura(file, item, batch) {
+        const abrir = document.createElement('button');
+        abrir.type = 'button';
+        abrir.textContent = 'Abrir para leitura';
+        item.state.after(abrir);
+        abrir.onclick = () => {
+            if (!this.current(batch) || item.excluded) return;
+            const dialog = document.createElement('dialog');
+            dialog.setAttribute('aria-label', 'Leitura de PDF protegido');
+            dialog.innerHTML = `<label>Senha de abertura <input type="password" autocomplete="off"></label>
+                <button type="button">Abrir PDF</button><p role="status"></p><div></div>
+                <button type="button" hidden>Anterior</button><button type="button" hidden>Seguinte</button>
+                <button type="button">Fechar</button>`;
+            const [confirmar, anterior, seguinte, fechar] = dialog.querySelectorAll('button');
+            const campo = dialog.querySelector('input'), estado = dialog.querySelector('p');
+            const preview = new this.PDFPreview(dialog.querySelector('div'));
+            const controle = new AbortController();
+            const { signal } = controle;
+            let pagina = 1;
+            const sair = () => dialog.close();
+            batch.abort.signal.addEventListener('abort', sair, { once: true });
+            dialog.onclose = () => {
+                campo.value = '';
+                controle.abort();
+                batch.abort.signal.removeEventListener('abort', sair);
+                dialog.remove();
+                void preview.destruir().catch(() => {});
+            };
+            fechar.onclick = sair;
+            async function mostrar(numero) {
+                anterior.disabled = seguinte.disabled = true;
+                try {
+                    if (!await preview.mostrar(numero) || signal.aborted) return;
+                    pagina = numero;
+                    estado.textContent = `Somente leitura. Página ${pagina} de ${preview.documento.numPages}.`;
+                } catch {
+                    estado.textContent = 'Não foi possível exibir a página.';
+                } finally {
+                    anterior.disabled = pagina <= 1;
+                    seguinte.disabled = pagina >= preview.documento.numPages;
+                }
+            }
+            anterior.onclick = () => mostrar(pagina - 1);
+            seguinte.onclick = () => mostrar(pagina + 1);
+            confirmar.onclick = async () => {
+                if (!campo.value) { estado.textContent = 'Informe a senha de abertura.'; return; }
+                confirmar.disabled = campo.disabled = true;
+                try {
+                    const bytes = await file.arrayBuffer();
+                    signal.throwIfAborted();
+                    const leitura = preview.preparar(bytes, { signal, password: campo.value });
+                    campo.value = '';
+                    const candidato = await leitura;
+                    if (!candidato || !await preview.adotar(candidato) || signal.aborted) return;
+                    campo.parentElement.hidden = confirmar.hidden = true;
+                    anterior.hidden = seguinte.hidden = preview.documento.numPages === 1;
+                    await mostrar(1);
+                } catch (erro) {
+                    if (!signal.aborted) estado.textContent = erro.name === 'PasswordException'
+                        ? 'Senha incorreta.' : 'Não foi possível abrir o PDF.';
+                } finally {
+                    campo.value = '';
+                    confirmar.disabled = campo.disabled = false;
+                    if (!campo.parentElement.hidden) campo.focus();
+                }
+            };
+            campo.onkeydown = evento => { if (evento.key === 'Enter') confirmar.click(); };
+            document.body.append(dialog);
+            dialog.showModal();
+        };
+    }
     async complete() {
         const b = this.batch;
         if (!this.current(b) || !b.items.length || b.items.some(i => !i.ready && !i.error)) throw Error('A seleção ainda não está pronta.');
+        if (!b.finished) oferecerRemocao(b, this.autorizacao);
         b.finished = true;
         const falhas = b.items.filter(i => i.error && !i.excluded);
         for (const item of falhas) item.remove.hidden = false;
@@ -157,6 +235,9 @@ export class PreparacaoConferencia {
         this.update();
     }
     reset() {
+        for (const item of this.batch?.items || []) {
+            if (item.ownerToken) globalThis.desktop4PrintShops?.liberarPdfSelecionado?.(item.ownerToken);
+        }
         this.batch = null;
         this.list.hidden = true;
         this.list.replaceChildren();

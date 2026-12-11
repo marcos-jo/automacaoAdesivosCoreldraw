@@ -9,7 +9,7 @@ export function instalarImportacaoDesktop(raiz,{iniciar=()=>true,finalizar=()=>{
     let encerrada=false,escolhendo=false,progress,active;
     const asFile=entry=>{
         const type=/\.png$/i.test(entry.name)?'image/png':/\.jpe?g$/i.test(entry.name)?'image/jpeg':'application/pdf';
-        const file=new File([entry.bytes],entry.name,{type});if(entry.wordReport)file.wordReport=entry.wordReport;return file;
+        const file=new File([entry.bytes],entry.name,{type});if(entry.ownerToken)file.ownerToken=entry.ownerToken;if(entry.wordReport)file.wordReport=entry.wordReport;return file;
     };
     const cancel=async()=>{if(active){active.cancelled=true;active.wake?.();}if(progress)progress.querySelector('button').disabled=true;try{await desktop.cancelarImportacao();}catch{}};
     const delivered=async(job,count)=>{

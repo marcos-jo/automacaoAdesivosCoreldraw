@@ -156,7 +156,17 @@ export function renderUnirPDFs(app, adicionarAoDocumento, temDocumento = () => f
         get('destino').querySelector('option').disabled=!temDocumento();
         get('destino').value=temDocumento()?'adicionar':'novo';
         status.textContent='Preparando seleção. O documento aberto permanece intacto.';
-        const batch=review.begin(files,draft,cancel);batch.version=++preparationSerial;return batch;
+        const batch=review.begin(files,draft,cancel);batch.version=++preparationSerial;
+        batch.entregar = async entradas => {
+            if (!review.current(batch) || entradas.length !== files.length) return;
+            const preparado = review.copiar(draft);
+            const documentos = entradas.map(e=>new File([e.bytes], e.name, {type:'application/pdf'}));
+            await preparado.add(documentos,{signal:batch.abort.signal});
+            if (!review.current(batch) || batch.items.some(i=>i.excluded)) return;
+            review.reset(); draft=preparado; render();
+            status.textContent='Lote validado. Confira a ordem antes de combinar.';
+        };
+        return batch;
     }
     async function completeReview(){
         const prepared = await review.complete();

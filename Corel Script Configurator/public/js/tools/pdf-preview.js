@@ -12,12 +12,12 @@ export class PDFPreview {
         this.exibicao = null;
     }
 
-    async preparar(bytes, { signal } = {}) {
+    async preparar(bytes, { signal, password } = {}) {
         const pdfjs = await import("/vendor/pdfjs/pdf.js");
         if (signal?.aborted) throw new DOMException("Carregamento cancelado", "AbortError");
         if (this.encerrada) return null;
         pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.js";
-        const tarefa = pdfjs.getDocument({ data: new Uint8Array(bytes) });
+        const tarefa = pdfjs.getDocument({ data: new Uint8Array(bytes), password });
         this.tarefas.add(tarefa);
         let rejeitar;
         const interrupcao = signal && new Promise((_, reject) => { rejeitar = reject; });
@@ -48,7 +48,7 @@ export class PDFPreview {
         try {
             candidate = await this.preparar(bytes, { signal });
             const permissoes = await candidate?.documento.getPermissions();
-            return permissoes && (!permissoes.has(PermissionFlag.MODIFY) || !permissoes.has(PermissionFlag.COPY))
+            return permissoes && (!permissoes.has(PermissionFlag.ASSEMBLE) || !permissoes.has(PermissionFlag.MODIFY) || !permissoes.has(PermissionFlag.COPY))
                 ? 'PDF_RESTRITO' : 'PDF_CRIPTOGRAFADO';
         } catch (error) {
             if (error instanceof PasswordException && error.code === PasswordResponses.NEED_PASSWORD) return 'PDF_SENHA';

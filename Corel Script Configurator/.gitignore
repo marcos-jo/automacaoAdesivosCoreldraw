@@ -73,3 +73,4 @@ build/nsis-generated/
 .4ps-upgrade-*/
 .4ps-upgrade-last-error.ini
 4ps-installed-files.ini
+build/pdf-owner/

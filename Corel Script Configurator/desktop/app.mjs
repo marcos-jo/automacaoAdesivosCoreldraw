@@ -1,5 +1,6 @@
 import { ImageExportStore } from "./image-exports.mjs";
-import { readFile } from 'node:fs/promises';
+import { copiarPdfComProprietario, verificarMotorProprietario } from './pdf-owner-engine.mjs';
+import { readFile, open, link, unlink } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -16,7 +17,7 @@ import {PrintConfigClient,validatePrintRequest} from './print-config.mjs';
 import {openExternalCopy} from './external-reader.mjs';
 import {HoldTestCoordinator} from './hold-test.mjs';
 import {WindowsPrintCoordinator} from './windows-print.mjs';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 
 // Dependências injetáveis permitem testar diálogos sem acrescentar backdoors ao executável.
 export async function startDesktop({ app, BrowserWindow, Menu, session, protocol, ipcMain, dialog, nativeImage, shell }, { profile } = {}) {
@@ -144,17 +145,76 @@ export async function startDesktop({ app, BrowserWindow, Menu, session, protocol
         try{return await importWord(window,dialog,{...wordOptions,signal:wordConversion.signal});}
         finally{wordConversion=null;picking=false;}
     });
+    let lotePdf = null;
+    let pdfEscolhido = null;
+    ipcMain.handle('pdf:owner-batch', async (event, token, senhas) => {
+        const lote = lotePdf;
+        if (!validSender(event,window) || !lote || token !== lote.token || !Array.isArray(senhas) ||
+            senhas.length !== lote.total || lote.entries.length !== lote.total || saving || picking || updateLocked) return null;
+        saving = true;
+        try {
+            const saidas = [];
+            for (const [i, entry] of lote.entries.entries()) {
+                if (lote !== lotePdf || !entry) return null;
+                const senha = senhas[i];
+                const bytes = senha === null ? entry.bytes : await copiarPdfComProprietario(entry.bytes,senha,{packaged:app.isPackaged});
+                saidas.push({name:entry.name,bytes});
+            }
+            return lote === lotePdf ? saidas : null;
+        } catch { return null; }
+        finally { saving = false; }
+    });
+    const autorizado = (event, token) => validSender(event,window) && pdfEscolhido?.token === token && !!pdfEscolhido;
+    ipcMain.on('pdf:owner-release',(event,token)=>{ if (autorizado(event,token)) pdfEscolhido=null; if(validSender(event,window) && lotePdf?.token===token) lotePdf=null; });
+    ipcMain.handle('pdf:owner-ready', async (event, token) => {
+        const vigente = () => autorizado(event,token) || (validSender(event,window) && !!lotePdf && lotePdf.token === token);
+        if (!vigente()) return false;
+        try { await verificarMotorProprietario(app.isPackaged); return vigente(); }
+        catch { return false; }
+    });
+    ipcMain.handle('pdf:owner-save', async (event, token, senha) => {
+        if (!autorizado(event,token) || picking || saving || updateLocked) return 'recusado';
+        saving = true;
+        try {
+            const {name,bytes} = pdfEscolhido;
+            const copia = await copiarPdfComProprietario(bytes,senha,{packaged:app.isPackaged});
+            if (!autorizado(event,token)) return 'cancelado';
+            const escolha = await dialog.showSaveDialog(window,{title:'Salvar nova cópia sem senha',
+                defaultPath:name.replace(/\.pdf$/i,'')+' - sem senha.pdf',filters:[{name:'PDF',extensions:['pdf']}]});
+            if (escolha.canceled || !autorizado(event,token)) return 'cancelado';
+            if (path.extname(escolha.filePath).toLowerCase() !== '.pdf') return 'recusado';
+            const tmp = path.join(path.dirname(escolha.filePath),randomUUID()+'.tmp');
+            const handle = await open(tmp,'wx');
+            try {
+                try { await handle.writeFile(copia); } finally { await handle.close(); }
+                if (!autorizado(event,token)) return 'cancelado';
+                await link(tmp,escolha.filePath);
+            } finally { await unlink(tmp); }
+            return 'salvo';
+        } catch { return 'recusado'; }
+        finally { saving = false; }
+    });
     ipcMain.handle('files:import',async(event,multiple,jobId)=>{
         // O frontend já mantém o estado busy durante esta solicitação específica.
         if(!validSender(event,window)||saving||picking||external.active||printConfig.busy||updateLocked)throw Error('Conclua a operação atual antes de importar arquivos.');
         if(jobId!==undefined&&(typeof jobId!=='string'||! /^[\w-]{1,64}$/.test(jobId)))throw Error('Importação inválida.');
         picking=true;wordConversion=new AbortController();
         const signal=wordConversion.signal;
+        pdfEscolhido = null;
+        lotePdf = null;
+        let isolado = false;
         const publish=value=>{if(jobId&&!signal.aborted&&!window.isDestroyed())window.webContents.send('files:progress',{jobId,...value});};
         try{
             const entries=await openImportedFiles(window,dialog,multiple,{signal,wordOptions,
-                onSelection:files=>publish({kind:'selection',files}),onProgress:(index,state)=>publish({kind:'stage',index,state}),
-                onEntry:(index,entry)=>publish({kind:'entry',index,entry})});
+                onSelection:files=>{isolado=files.length===1;if(!isolado && files.every(f=>f.type==='PDF')) lotePdf={token:randomUUID(),total:files.length,entries:[]};publish({kind:'selection',files});},onProgress:(index,state)=>publish({kind:'stage',index,state}),
+                onEntry:(index,entry)=>{
+                    if (jobId && isolado && !entry.wordReport && /\.pdf$/i.test(entry.name) && entry.bytes.length <= 8*1024*1024) {
+                        pdfEscolhido = {token:randomUUID(),name:entry.name,bytes:entry.bytes};
+                        entry.ownerToken = pdfEscolhido.token;
+                    }
+                    if (lotePdf) { lotePdf.entries[index]={name:entry.name,bytes:entry.bytes}; entry.ownerToken=lotePdf.token; }
+                    publish({kind:'entry',index,entry});
+                }});
             return jobId?{progressive:true,count:entries.length}:entries;
         }
         finally{wordConversion=null;picking=false;}
