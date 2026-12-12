@@ -91,6 +91,18 @@ export class PreparacaoConferencia {
         const timeout = new AbortController();
         const signal = AbortSignal.any([batch.abort.signal, timeout.signal]);
         const timer = setTimeout(() => timeout.abort(new DOMException('Prazo de preparação excedido.', 'TimeoutError')), this.prazo);
+        async function mostrarMiniatura(bytes) {
+            const candidate = await aguardar(preview.preparar(bytes, { signal }), signal);
+            if (!candidate || !await aguardar(preview.adotar(candidate), signal) || !await aguardar(preview.mostrar(1), signal)) {
+                throw Error('Não foi possível validar a miniatura.');
+            }
+            signal.throwIfAborted();
+            const canvas = host.querySelector('canvas');
+            if (!canvas?.width) throw Error('Miniatura indisponível.');
+            const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = 'Primeira página validada';
+            item.thumb.replaceChildren(img);
+            item.thumb.setAttribute('aria-label', 'Miniatura pronta');
+        }
         try {
             item.state.textContent = /\.pdf$/i.test(file.name) ? 'Lendo PDF' : 'Preparando imagem';
             this.update();
@@ -105,16 +117,7 @@ export class PreparacaoConferencia {
             const source = draft.sources.at(-1);
             item.state.textContent = 'Gerando miniaturas';
             this.update();
-            const candidate = await aguardar(preview.preparar(source.previewBytes, { signal }), signal);
-            if (!candidate || !await aguardar(preview.adotar(candidate), signal) || !await aguardar(preview.mostrar(1), signal)) {
-                throw Error('Não foi possível validar a miniatura.');
-            }
-            signal.throwIfAborted();
-            const canvas = host.querySelector('canvas');
-            if (!canvas?.width) throw Error('Miniatura indisponível.');
-            const img = document.createElement('img'); img.src = canvas.toDataURL('image/png'); img.alt = 'Primeira página validada';
-            item.thumb.replaceChildren(img);
-            item.thumb.setAttribute('aria-label', 'Miniatura pronta');
+            await mostrarMiniatura(source.previewBytes);
             if (file.wordReport) this.wordReports.set(source, file.wordReport);
             batch.draft = draft;
             item.ready = true;
@@ -129,6 +132,14 @@ export class PreparacaoConferencia {
                 }
                 item.row.dataset.falha = 'true';
                 item.thumb.setAttribute('aria-label', 'Miniatura indisponível');
+                if (error.codigo === 'PDF_XREF_INCOMPATIVEL') {
+                    try {
+                        await mostrarMiniatura(await aguardar(file.arrayBuffer(), signal));
+                        item.thumb.setAttribute('aria-label', 'Miniatura somente leitura');
+                    } catch {
+                        // A recusa de união permanece mesmo se o leitor não puder renderizar.
+                    }
+                }
                 const codigo = error.name === 'InvalidPDFException' ? 'PDF_INVALIDO' : error.codigo;
                 mostrarMensagemPDF(item.state, Object.assign(error, { codigo }), { uniao: true, operacao: 'Preparar arquivo para união' });
             }

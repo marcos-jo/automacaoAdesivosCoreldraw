@@ -1,5 +1,13 @@
 # 4PrintShops — Planejamento Geral de Implementações
 
+## 12/12/2026 - Compatibilidade de PDF no balcão
+
+- **Prioridade de compatibilidade — união no balcão.** A experimental.43 já permite trabalhar com PDFs protegidos elegíveis, avulsos ou em lote, mediante senha de proprietário autorizada para gerar a cópia de trabalho. Falta validar no fluxo da gráfica os arquivos que abrem para leitura, mas restringem a união. Respeitar as permissões de cada arquivo e manter a restrição quando faltar a credencial autorizadora.
+- **Compatibilidade estrutural.** A normalização do CASO-029 permanece como item próprio de planejamento.
+- **Antes da primeira versão estável — Step & Repeat com camadas de tela e impressão.** A experimental.43 recusou a montagem de Sinteticos-OCG-01 ao detectar OCProperties. Para aceitar a correção, montar a amostra, salvar e reabrir a saída, preservar o original e comparar cada repetição em modo de impressão com o controle vetorial. A faixa azul e o triângulo vermelho devem aparecer; o quadrado verde exclusivo da tela deve continuar oculto na impressão.
+
+- **Abas para vários PDFs — último item antes da primeira versão estável.** Antes de implementar a interface, validar que cada aba mantém seu próprio documento e revisão, que montagens e salvamentos assíncronos continuam vinculados à origem após trocar ou fechar uma aba e que abas inativas pausam o processamento ou respeitam um limite de recursos.
+
 ## 19/11/2026 — Gerenciamento geral de tamanhos homologado na experimental.42
 
 Operador confirmou a atualização .41→.42 e o funcionamento prático, aprovando o gerenciamento geral de tamanhos no escopo planejado: catálogo único e gerenciador, integração Redimensionar/Step & Repeat/N-up, manutenção controlada e preservação dos formatos existentes. A pendência de homologação desse escopo foi concluída; registros anteriores abaixo são históricos. Não declarar o aplicativo inteiro estável nem promover automaticamente outros itens Em testes para Concluído.
