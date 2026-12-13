@@ -36,6 +36,33 @@ export async function testarAbasBrowser({ avaliar, clicar, esperarTela, pronto, 
     for (const total of [100,350]) {
         await avaliar(`(async()=>{const {PDFDocument}=await import('/vendor/pdf-lib/pdf-lib.js');const p=await PDFDocument.create();for(let i=0;i<${total};i++)p.addPage([600,900]);const d=new DataTransfer();d.items.add(new File([await p.save()],'abas-${total}.pdf'));const e=document.querySelector('#pdf-arquivo');e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         await pronto();
+        if (total === 100) {
+            async function arrastarTexto(id) {
+                const box = await avaliar(`(() => {
+                    const el = document.getElementById('${id}');
+                    el.scrollIntoView({block:'center'});
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    const r = range.getBoundingClientRect();
+                    const hit = document.elementFromPoint(r.x+2,r.y+r.height/2);
+                    if (!el.contains(hit)) throw Error(id+' fora da área atingível: '+hit?.outerHTML.slice(0,120));
+                    getSelection().removeAllRanges();
+                    return [r.x + 1, r.right - 1, r.y + r.height / 2];
+                })()`);
+                const [x, end, y] = box;
+                await cdp('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,x,y});
+                await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',button:'left',buttons:1,x:end,y});
+                await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',x:end,y});
+                return avaliar('getSelection().toString()');
+            }
+            assert.equal(await arrastarTexto('pdf-pagina-atual'), '', 'Arrastar rótulo');
+            assert.match(await arrastarTexto('pdf-nome'), /abas-100/, 'Copiar nome');
+            await avaliar("getSelection().removeAllRanges(); document.querySelector('#pdf-miniaturas').focus()");
+            await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',modifiers:2,key:'a',code:'KeyA',windowsVirtualKeyCode:65});
+            await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',windowsVirtualKeyCode:65});
+            assert.equal(await avaliar("document.querySelectorAll('#pdf-miniaturas button[aria-pressed=false]').length"),0);
+            await clicar('#pdf-miniaturas button[data-pagina="1"]');
+        }
         assert.equal(await avaliar(`document.querySelector('#pdf-salvar-copia').disabled`),false,'PDF sem edições também pode ser exportado');
         const antes = await avaliar('downloadsAbas');
         await avaliar(`document.querySelector('#pdf-salvar-copia').click()`);
@@ -46,6 +73,12 @@ export async function testarAbasBrowser({ avaliar, clicar, esperarTela, pronto, 
         await avaliar(`document.querySelector('#pdf-salvar-copia').click()`);
         await esperarTela(`document.querySelector('#app-exportacao-dialogo').open`,'Exportação normal');
         await avaliar(`document.querySelector('#app-exportacao-nome').value='abas-normal-${total}'`);
+        if (total === 100) {
+            await avaliar("document.querySelector('#app-exportacao-nome').focus()");
+            await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',modifiers:2,key:'a',code:'KeyA',windowsVirtualKeyCode:65});
+            await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'a',code:'KeyA',windowsVirtualKeyCode:65});
+            assert.equal(await avaliar("document.activeElement.selectionEnd-document.activeElement.selectionStart===document.activeElement.value.length"),true);
+        }
         await imagem('00-exportacao-normal'); await clicar('#app-exportacao-confirmar'); await pronto();
         await baixar(`abas-normal-${total}.pdf`,total);
         await clicar('#pdf-miniaturas button[data-pagina="2"]'); await esperarTela(`document.querySelector('#pdf-pagina-atual').textContent==='2 / ${total}'`,'Página 2');

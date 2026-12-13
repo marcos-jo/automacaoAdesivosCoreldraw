@@ -41,6 +41,17 @@ export class PDFMiniaturas {
             }
         };
         container.addEventListener("scroll", this.rolar, { passive: true });
+        this.teclar = evento => {
+            if (evento.defaultPrevented || evento.isComposing || evento.shiftKey || evento.altKey ||
+                !(evento.ctrlKey || evento.metaKey) || evento.key.toLowerCase() !== "a") return;
+            if ((!evento.target.closest("button[data-pagina]") && evento.target !== container) ||
+                evento.target.closest("input, textarea, [contenteditable]") ||
+                this.ocupado || this.encerrada || !this.pdf) return;
+            evento.preventDefault();
+            this.selecao.ids = new Set(this.selecao.lista);
+            this.atualizarJanela();
+        };
+        container.addEventListener("keydown", this.teclar);
         container.addEventListener("click", this.clicar);
         if (typeof ResizeObserver !== "undefined") {
             this.observador = new ResizeObserver(this.redimensionar);
@@ -295,6 +306,7 @@ export class PDFMiniaturas {
             this.encerrada = true;
             this.arraste.destruir();
             this.container.removeEventListener("scroll", this.rolar);
+            this.container.removeEventListener("keydown", this.teclar);
             this.container.removeEventListener("click", this.clicar);
             this.observador?.disconnect();
             this.janela?.removeEventListener("resize", this.redimensionar);

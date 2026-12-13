@@ -503,6 +503,8 @@ Evoluir a extração de páginas, que ainda utiliza download direto no fluxo leg
 
 ### PDF-007 — Inspeção gráfica
 
+A inspeção é somente leitura. Informar por página os espaços usados pelos objetos (RGB, CMYK, cinza, misto, cores especiais ou indeterminado), separadamente dos perfis ICC incorporados e do OutputIntent. Validar com sintéticos de cada classe, inclusive perfil incorporado sem uso e OutputIntent diferente dos espaços usados. O canvas de prévia não comprova esses dados. PDF-011 trata da união.
+
 Planejar inspeção confiável de:
 
 - RGB, CMYK e cores especiais.
