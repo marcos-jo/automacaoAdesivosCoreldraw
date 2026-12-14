@@ -613,3 +613,17 @@ Consolidar este planejamento com as listas que possam existir nas conversas do c
 Após aprovação, finalizar a documentação compartilhada, sincronizar os commits e preparar o computador dedicado.
 
 **Nenhuma implementação nova é autorizada automaticamente por este documento.**
+
+## 14/12/2026 — Regressão de fidelidade tipográfica de PDF
+
+Marcos observou que um PDF acadêmico ABNT manteve a aparência no navegador e pareceu trocar fontes ao abrir no LibreOffice. A observação se limita à abertura desse PDF no LibreOffice. Falha do 4PrintShops ou de DOCX não foi demonstrada.
+
+Primeiro ensaio: criar localmente um PDF sintético com fontes incorporadas, texto acentuado, quebras de linha e referências de posição. Abrir e montar diretamente como PDF vetorial, sem conversão pelo LibreOffice nem rasterização padrão. Salvar e reabrir a montagem; comparar com o original no mesmo visualizador e escala, descontando a transformação prevista da peça. Conferir desenho dos glifos, quebras, espaçamento, alinhamento, medidas e texto preservado. Registrar diferenças e páginas afetadas. Usar somente o sintético.
+
+Avaliação de alternativas ao LibreOffice após a primeira estável. Distribuição planejada: piloto pelo .exe antes da Store.
+
+## Revisão de interface antes da primeira estável
+
+Após estabilizar os fluxos principais, reservar uma das últimas etapas para medir os cliques da abertura ao resultado em tarefas reais de agrupamento, Step & Repeat, N-up, Livreto, exportação e impressão. Manter o essencial visível e priorizar uma ação principal por tela. Agrupar os ajustes avançados preservando funções, mensagens de erro, feedback da prévia e navegação por teclado.
+
+Ensaio de fontes de 14/12/2026: o motor de montagem repetiu duas vezes uma página sintética com Liberation Sans incorporada (regular, itálica e negrito). Na reabertura a 144 dpi, ambas as peças coincidiram pixel a pixel com o original de 576 × 288 pixels; as seis linhas da saída continuaram extraíveis.

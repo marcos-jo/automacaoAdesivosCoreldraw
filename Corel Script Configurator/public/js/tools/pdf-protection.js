@@ -1,6 +1,9 @@
 // Confirmação e avisos do navegador; o workspace é a única fonte de pendências.
 export class PDFProtecao {
-    constructor(raiz, workspace, janela = window) {
+    constructor(raiz, workspace, janela = window, temPendencias = () => this.workspace.alterado) {
+        this.temPendencias = temPendencias;
+        this.mensagem = raiz.querySelector("#pdf-confirmar-mensagem");
+        this.textoOriginal = this.mensagem?.textContent;
         this.workspace = workspace;
         this.janela = janela;
         this.dialogo = raiz.querySelector("#pdf-confirmar-descarte");
@@ -8,7 +11,7 @@ export class PDFProtecao {
         this.continuar = raiz.querySelector("#pdf-continuar-editando");
         this.descartar = raiz.querySelector("#pdf-descartar-sair");
         this.antesDeFechar = evento => {
-            if (this.encerrada || !this.workspace.alterado) return;
+            if (this.encerrada || !this.temPendencias()) return;
             evento.preventDefault();
             evento.returnValue = "";
         };
@@ -26,17 +29,20 @@ export class PDFProtecao {
 
     atualizar() {
         if (this.encerrada) return;
-        const pendente = this.workspace.alterado;
-        this.indicador.hidden = !pendente;
+        const pendente = this.temPendencias();
+        this.indicador.hidden = !this.workspace.alterado;
         if (pendente && !this.observando) this.janela.addEventListener("beforeunload", this.antesDeFechar);
         if (!pendente && this.observando) this.janela.removeEventListener("beforeunload", this.antesDeFechar);
         this.observando = pendente;
     }
 
-    confirmarDescarte() {
+    confirmarDescarte(pendentes) {
         if (this.encerrada) return Promise.resolve(false);
         if (this.confirmacao) return this.confirmacao;
-        if (!this.workspace.alterado) return Promise.resolve(true);
+        if (!(pendentes ? pendentes.length : this.workspace.alterado)) return Promise.resolve(true);
+        if (this.mensagem) this.mensagem.textContent = pendentes?.length
+            ? "Descartar as alterações não exportadas de " + pendentes.map(s => s.workspace.nomeArquivo).join(", ") + "?"
+            : this.textoOriginal;
         this.confirmacao = new Promise(resolve => { this.resolver = resolve; });
         const resposta = this.confirmacao;
         try {

@@ -4,6 +4,7 @@ import { alertaAssinaturas, janelaCopiaImpressao } from "./pdf-print-interface.j
 export function renderPDFInterface(app, aoAlterarPainel = () => {}) {
     app.innerHTML = `
         <section id="pdf-ferramenta" class="pdf-editor" aria-label="Gerenciador de PDFs">
+            <nav id="pdf-outros-documentos" aria-label="Outros documentos abertos" hidden></nav>
             <div id="pdf-status" class="pdf-status-compacto" role="status" aria-live="polite"></div>
             <div id="pdf-conteudo" hidden>
                 <h3 id="pdf-nome"></h3>
@@ -31,6 +32,7 @@ export function renderPDFInterface(app, aoAlterarPainel = () => {}) {
                         <input id="pdf-arquivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.docx,.doc,application/pdf,image/jpeg,image/png,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
                     </label>
 
+                <label class="pdf-importar">Abrir em nova aba<input id="pdf-arquivo-aba" type="file" accept=".pdf,application/pdf" hidden></label>
                 <button id="pdf-miniaturas-alternar" type="button" aria-controls="pdf-painel-miniaturas" aria-expanded="true">Páginas</button>
                 <nav class="pdf-navegacao" aria-label="Navegação do PDF">
                     <button id="pdf-anterior" type="button" disabled>Anterior</button>

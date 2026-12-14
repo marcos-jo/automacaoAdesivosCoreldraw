@@ -1,3 +1,4 @@
+import { PDFDocumentSessions } from "./pdf-document-sessions.js";
 import { mostrarMensagemPDF } from "./pdf-feedback.js";
 import { abrirRecorte } from "./pdf-crop.js";
 import { JanelaMontagem } from "./pdf-imposition-ui.js";
@@ -100,7 +101,6 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     });
 
     let documento = null;
-    let paginaAtual = 1;
     let paginaDesejada = 1;
     let rotacoes = new Map();
     let encerrada = false;
@@ -111,8 +111,10 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     //---------------------------------
 
     let protecao;
-    const workspace = new PDFWorkspace(() => protecao?.atualizar());
-    protecao = new PDFProtecao(raiz, workspace);
+    let workspace = new PDFWorkspace(() => protecao?.atualizar());
+    const sessoes = new PDFDocumentSessions();
+    let sessaoDocumento = sessoes.create(workspace);
+    protecao = new PDFProtecao(raiz, workspace, window, () => sessoes.pending().length > 0);
     let ocupado = false;
     let fimOperacao = Promise.resolve();
     let concluirOperacao;
@@ -126,6 +128,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     const miniaturas = new PDFMiniaturas(buscar("#pdf-miniaturas"), numero => {
         if (!ocupado && ferramentaAtiva()) mostrarPagina(numero);
     }, (origem, destino, grupo) => moverPagina(origem, destino, null, grupo));
+    miniaturas.selecao = sessaoDocumento.selection;
     const acoesPaginas = new PDFAcoesPaginas(raiz, miniaturas, {
         duplicar: duplicarSelecionadas,
         excluir: () => processarPaginas("excluir", miniaturas.selecao.numeros())
@@ -133,8 +136,8 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
     const uniao = renderUnirPDFs(app, adicionarAoDocumento, () => !!workspace.pdf);
     sessaoResize = new PDFRedimensionarSessao({
-        workspace, previa, ativa: ferramentaAtiva,
-        documento: () => documento, mostrarOriginal: () => mostrarPagina(paginaAtual, { propagarErro: true }),
+        get workspace() { return workspace; }, previa, ativa: ferramentaAtiva,
+        documento: () => documento, mostrarOriginal: () => mostrarPagina(sessaoDocumento.page, { propagarErro: true }),
         rotulo: texto => { buscar("#pdf-pagina-atual").textContent = texto; },
         iniciar: () => iniciarOperacao(true), liberar: () => definirOcupado(false),
         atualizar: () => definirOcupado(ocupado),
@@ -149,14 +152,14 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         }
     });
     interfaceResize = new PDFRedimensionarUI(buscar, {
-        contexto: () => ({ total: documento?.numPages || 0, atual: paginaAtual, revisao: workspace.revisao, dimensoes: documento?.obterDimensoes?.() || [] }),
+        contexto: () => ({ total: documento?.numPages || 0, atual: sessaoDocumento.page, revisao: workspace.revisao, dimensoes: documento?.obterDimensoes?.() || [] }),
         interpretar: interpretarPaginas,
         prever: config => sessaoResize.prever(config),
         cancelar: () => sessaoResize.cancelar(), aplicar: () => sessaoResize.aplicar(),
         exportarImagem: () => abrirExportacao('png')
     });
     sessaoImpressao = new PDFImpressaoSessao({
-        workspace, previa, modalPrevia, ativa: ferramentaAtiva,
+        get workspace() { return workspace; }, previa, modalPrevia, ativa: ferramentaAtiva,
         podeAbrir: () => !ocupado && !!documento && !sessaoResize.ativa && !sessaoImpressao.ativa,
         iniciar: () => iniciarOperacao(true), liberar: () => definirOcupado(false), atualizar: () => definirOcupado(ocupado),
         progresso: texto => { interfaceImpressao?.mensagem(texto); status.textContent = texto; },
@@ -179,11 +182,11 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     buscar('#pdf-recortar').addEventListener('click', async () => {
         if (!documento || !iniciarOperacao()) return;
         try {
-            await abrirRecorte({workspace, previa, numero:paginaAtual, raiz, aplicar:async (preparacao,opcoes) => {
+            await abrirRecorte({workspace, previa, numero:sessaoDocumento.page, raiz, aplicar:async (preparacao,opcoes) => {
                 const anterior=workspace.capturarEstado();
                 try {
                     workspace.aplicarRecorte(preparacao,opcoes);
-                    if (!await atualizarVisualizacaoWorkspace({preservarPaginas:true,invalidarIds:new Set([workspace.obterPaginas()[paginaAtual-1].id])})) throw Error('Não foi possível atualizar a prévia.');
+                    if (!await atualizarVisualizacaoWorkspace({preservarPaginas:true,invalidarIds:new Set([workspace.obterPaginas()[sessaoDocumento.page-1].id])})) throw Error('Não foi possível atualizar a prévia.');
                     status.textContent='Página recortada. Alterações ainda não exportadas.';
                 } catch(erro) { workspace.restaurarEstado(anterior); await atualizarVisualizacaoWorkspace(); throw erro; }
             }});
@@ -207,8 +210,8 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             buscar("#" + id).disabled = bloqueado || !documento;
         }
 
-        buscar("#pdf-anterior").disabled = bloqueado || !documento || paginaAtual <= 1;
-        buscar("#pdf-proxima").disabled = bloqueado || !documento || paginaAtual >= documento.numPages;
+        buscar("#pdf-anterior").disabled = bloqueado || !documento || sessaoDocumento.page <= 1;
+        buscar("#pdf-proxima").disabled = bloqueado || !documento || sessaoDocumento.page >= documento.numPages;
         uniao.definirOcupado(bloqueado);
         miniaturas.definirOcupado(bloqueado);
         buscar("#pdf-paginas-acoes").disabled = bloqueado || !documento;
@@ -218,7 +221,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         interfaceImpressao?.atualizar();
         atualizarControlesOrdem();
         atualizarBotaoSalvar();
-        informarDocumento({ pending: workspace.alterado, busy: valor });
+        informarDocumento({ pending: sessoes.pending().length > 0, busy: valor });
         if (!valor) {
             const concluir = concluirOperacao;
             concluirOperacao = null;
@@ -237,7 +240,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
     function atualizarControlesOrdem() {
         const bloqueado = ocupado || !!sessaoResize?.ativa || !!sessaoImpressao?.ativa;
-        const selecionadas = miniaturas.selecao.numeros(), inicio = selecionadas.length > 1 ? selecionadas[0] : paginaAtual;
+        const selecionadas = miniaturas.selecao.numeros(), inicio = selecionadas.length > 1 ? selecionadas[0] : sessaoDocumento.page;
         const maximo = Math.max(1, (documento?.numPages || 1) - Math.max(0, selecionadas.length - 1));
         buscar("#pdf-mover-cima").disabled = bloqueado || !documento || inicio <= 1;
         buscar("#pdf-mover-baixo").disabled = bloqueado || !documento || inicio >= maximo;
@@ -258,7 +261,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             return;
         }
         entrada.setAttribute("aria-invalid", "false");
-        moverPagina(paginaAtual, destino, buscar("#pdf-mover-aplicar"));
+        moverPagina(sessaoDocumento.page, destino, buscar("#pdf-mover-aplicar"));
     }
 
     buscar("#pdf-mover-aplicar").addEventListener("click", moverParaPosicao);
@@ -269,7 +272,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     async function moverPagina(origem, destino, controle = null, grupo = null) {
         if (!documento || !iniciarOperacao()) return;
         const anterior = workspace.capturarEstado();
-        const paginaAnterior = paginaAtual;
+        const paginaAnterior = sessaoDocumento.page;
         try {
             const escolhidas = grupo?.paginas || miniaturas.selecao.numeros();
             const numeros = escolhidas.length > 1 || escolhidas.includes(origem) ? escolhidas : [origem];
@@ -278,14 +281,14 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             if (!resultado.alterada) return;
             // A permutação conserva a identidade da página exibida, inclusive se
             // outra página tiver sido arrastada para antes/depois dela.
-            paginaAtual = resultado.ordem.indexOf(paginaAnterior) + 1;
+            sessaoDocumento.page = resultado.ordem.indexOf(paginaAnterior) + 1;
             if (await atualizarVisualizacaoWorkspace({ reutilizar: true })) {
                 buscar("#pdf-selecao-paginas").value = "";
                 status.textContent = numeros.length > 1 ? `${numeros.length} páginas movidas em grupo. Alterações ainda não exportadas.` : `Página ${origem} movida para ${destino}. Alterações ainda não exportadas.`;
             }
         } catch (erro) {
             workspace.restaurarEstado(anterior);
-            paginaAtual = paginaAnterior;
+            sessaoDocumento.page = paginaAnterior;
             console.error(erro);
             status.textContent = "Não foi possível mover a página: " + erro.message;
         } finally {
@@ -299,11 +302,11 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
     buscar("#pdf-mover-cima").addEventListener("click", () => {
         const selecionadas = miniaturas.selecao.numeros();
-        moverPagina(paginaAtual, (selecionadas.length > 1 ? selecionadas[0] : paginaAtual) - 1, buscar("#pdf-mover-cima"));
+        moverPagina(sessaoDocumento.page, (selecionadas.length > 1 ? selecionadas[0] : sessaoDocumento.page) - 1, buscar("#pdf-mover-cima"));
     });
     buscar("#pdf-mover-baixo").addEventListener("click", () => {
         const selecionadas = miniaturas.selecao.numeros();
-        moverPagina(paginaAtual, (selecionadas.length > 1 ? selecionadas[0] : paginaAtual) + 1, buscar("#pdf-mover-baixo"));
+        moverPagina(sessaoDocumento.page, (selecionadas.length > 1 ? selecionadas[0] : sessaoDocumento.page) + 1, buscar("#pdf-mover-baixo"));
     });
 
     async function adicionarAoDocumento(arquivos, nomeArquivo, { novo = false, ajuste = "original", fontes = null } = {}) {
@@ -312,7 +315,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         }
 
         const anterior = workspace.capturarEstado();
-        const paginaAnterior = paginaAtual;
+        const paginaAnterior = sessaoDocumento.page;
         let publicada = null;
         const vigente = () => {
             const versao = publicada || anterior;
@@ -326,7 +329,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             if (!vigente()) return false;
             const adicionadas = await workspace.adicionarArquivos(arquivos, nomeArquivo, { substituir: novo, fontes });
             publicada = workspace.capturarVersao();
-            if (novo) paginaAtual = 1;
+            if (novo) sessaoDocumento.page = 1;
             if (ajuste !== "original") {
                 if (!["ajustar", "preencher"].includes(ajuste)) throw new Error("Ajuste de combinação inválido.");
                 // O motor já validado transforma páginas vetorialmente. A orientação
@@ -355,7 +358,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         } catch (erro) {
             if (erro.codigo === "PDF_UNIAO_OBSOLETA" || !vigente()) return false;
             workspace.restaurarEstado(anterior);
-            paginaAtual = paginaAnterior;
+            sessaoDocumento.page = paginaAnterior;
             status.textContent = "Não foi possível adicionar os PDFs: " + erro.message;
             throw erro;
         } finally {
@@ -380,7 +383,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
         const tentativa = ++geracaoAberturaInterface;
         const anterior = workspace.capturarEstado();
-        const paginaAnterior = paginaAtual;
+        const paginaAnterior = sessaoDocumento.page;
         let geracao = workspace.geracaoAbertura, versao = workspace.capturarVersao();
         const vigente = () => tentativa === geracaoAberturaInterface && geracao === workspace.geracaoAbertura
             && versao.pdf === workspace.pdf && versao.revisao === workspace.revisao;
@@ -395,7 +398,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             if (tentativa !== geracaoAberturaInterface || geracao !== workspace.geracaoAbertura) return false;
             versao = publicada;
             if (!vigente()) return false;
-            paginaAtual = 1;
+            sessaoDocumento.page = 1;
 
             if (await atualizarVisualizacaoWorkspace({ reiniciarSelecao: true, vigente }) && vigente()) {
                 detalhes.hidden = true;
@@ -408,7 +411,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         } catch (erro) {
             if (erro.codigo === "PDF_ABERTURA_OBSOLETA" || !vigente()) return false;
             workspace.restaurarEstado(anterior);
-            paginaAtual = paginaAnterior;
+            sessaoDocumento.page = paginaAnterior;
             console.error(erro);
             mostrarMensagemPDF(status, erro, { operacao: 'Abrir PDF' });
             throw erro;
@@ -419,6 +422,9 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
     async function mostrarPagina(numero, { propagarErro = false, vigente = () => true } = {}) {
         if (!documento || !ferramentaAtiva()) return;
+        const visualAtual = sessoes.visualGuard();
+        const origemVigente = vigente;
+        vigente = () => visualAtual() && origemVigente();
         paginaDesejada = numero;
         const pdf = documento;
         const versaoRolagem = miniaturas.versaoRolagem;
@@ -426,7 +432,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             const exibida = await previa.mostrar(numero, rotacoes.get(numero) || 0, { vigente });
             if (!exibida || !ferramentaAtiva() || pdf !== documento || !vigente()) return;
             controlesVisualizacao.paginaExibida(pdf.obterChaveMiniatura?.(numero) ?? numero, pdf.fonte || pdf);
-            paginaAtual = numero;
+            sessaoDocumento.page = numero;
             atualizarControlesOrdem();
             buscar("#pdf-pagina-atual").textContent = numero + " / " + pdf.numPages;
             buscar("#pdf-anterior").disabled = ocupado || !!sessaoImpressao?.ativa || numero === 1;
@@ -453,8 +459,8 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
                 if (!await previa.atualizarDocumento(novo) || !ferramentaAtiva()) return false;
                 documento = novo;
                 rotacoes.clear();
-                await mostrarPagina(paginaAtual, { propagarErro: true });
-                await miniaturas.atualizarDocumento(novo, paginaAtual);
+                await mostrarPagina(sessaoDocumento.page, { propagarErro: true });
+                await miniaturas.atualizarDocumento(novo, sessaoDocumento.page);
                 resumo.atualizar(novo.obterDimensoes(), workspace.nomeArquivo, workspace.obterResumoAssinaturas());
                 atualizarBotaoSalvar();
                 return true;
@@ -478,7 +484,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
             if (!ferramentaAtiva() || !vigente()) return false;
 
-            const selecionada = Math.min(paginaAtual, novoDocumento.numPages);
+            const selecionada = Math.min(sessaoDocumento.page, novoDocumento.numPages);
             // Só destrói a fonte antiga depois de validar a renderização nova.
             if (!await previa.previsualizar(novoDocumento, selecionada, { vigente }) || !ferramentaAtiva() || !vigente()) return false;
             await miniaturas.limpar({ preservarCache: preservarPaginas });
@@ -498,16 +504,16 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             // Atualiza a página selecionada
             //---------------------------------
 
-            paginaAtual = Math.min(
-                paginaAtual,
+            sessaoDocumento.page = Math.min(
+                sessaoDocumento.page,
                 documento.numPages
             );
 
             raiz.classList.toggle("pdf-com-documento", true);
             buscar("#pdf-painel-miniaturas").hidden = false;
-            if (preservarPaginas) await miniaturas.atualizarDocumento(documento, paginaAtual);
-            else miniaturas.definirDocumento(documento, paginaAtual);
-            await mostrarPagina(paginaAtual, { propagarErro: true, vigente });
+            if (preservarPaginas) await miniaturas.atualizarDocumento(documento, sessaoDocumento.page);
+            else miniaturas.definirDocumento(documento, sessaoDocumento.page);
+            await mostrarPagina(sessaoDocumento.page, { propagarErro: true, vigente });
 
             if (!vigente()) return false;
             atualizarBotaoSalvar();
@@ -521,16 +527,16 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
     }
 
     buscar("#pdf-anterior").addEventListener("click", () => {
-        if (!ocupado && documento && paginaAtual > 1) {
-            miniaturas.selecao.clicar(paginaAtual - 1);
-            mostrarPagina(paginaAtual - 1);
+        if (!ocupado && documento && sessaoDocumento.page > 1) {
+            miniaturas.selecao.clicar(sessaoDocumento.page - 1);
+            mostrarPagina(sessaoDocumento.page - 1);
         }
     });
 
     buscar("#pdf-proxima").addEventListener("click", () => {
-        if (!ocupado && documento && paginaAtual < documento.numPages) {
-            miniaturas.selecao.clicar(paginaAtual + 1);
-            mostrarPagina(paginaAtual + 1);
+        if (!ocupado && documento && sessaoDocumento.page < documento.numPages) {
+            miniaturas.selecao.clicar(sessaoDocumento.page + 1);
+            mostrarPagina(sessaoDocumento.page + 1);
         }
     });
 
@@ -568,7 +574,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             //---------------------------------
 
             workspace.girarPagina(
-                paginaAtual,
+                sessaoDocumento.page,
                 graus
             );
             aplicada = true;
@@ -588,7 +594,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         } catch (erro) {
 
             if (aplicada) {
-                workspace.girarPagina(paginaAtual, -graus);
+                workspace.girarPagina(sessaoDocumento.page, -graus);
                 workspace.restaurarEstado(anterior);
             }
             console.error(erro);
@@ -644,7 +650,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         janelaExportacao.abrir({ nome:workspace.obterNomeExportacao(), impressao:assinaturas.preparada,
             modalidade: assinaturas.preparada ? "Cópia preparada para impressão" : "Documento de trabalho",
             resumo:`${documento.numPages} página(s)`, dimensoes,
-            formatoInicial, imagens:{total:documento.numPages,atual:paginaAtual,selecionadas:miniaturas.selecao.numeros(),exportar:exportarImagens},
+            formatoInicial, imagens:{total:documento.numPages,atual:sessaoDocumento.page,selecionadas:miniaturas.selecao.numeros(),exportar:exportarImagens},
             estado:workspace.alterado ? "Alterações ainda não exportadas" : "Sem alterações pendentes", avisos:avisos.join("\n")
         }, exportarDocumento, raiz);
     }
@@ -671,7 +677,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         if (!workspace.pdf || !iniciarOperacao()) throw new Error("Conclua a operação atual antes de exportar.");
 
         const pdfAtual = documento;
-        const versaoExportada = workspace.capturarVersao();
+        const visualAtual = sessoes.visualGuard();
 
         status.textContent =
             "Gerando cópia PDF...";
@@ -682,19 +688,12 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             // Obtém o PDF atualizado
             //---------------------------------
 
-            const bytes = await workspace.obterBytes();
-            if (signal.aborted) throw new DOMException("Exportação cancelada", "AbortError");
+            await sessoes.save(async bytes => {
+                if (signal.aborted || encerrada) throw new DOMException("Exportação cancelada", "AbortError");
+                await salvarArquivoPDF(bytes, nomeExportado, { signal });
+            });
 
-            if (!ferramentaAtiva()) return;
-
-            //---------------------------------
-            // Prepara o download
-            //---------------------------------
-
-            await salvarArquivoPDF(bytes, nomeExportado, { signal });
-            workspace.marcarExportado(versaoExportada);
-
-            if (pdfAtual === documento) {
+            if (visualAtual() && pdfAtual === documento) {
 
                 status.textContent =
                     "PDF exportado com sucesso.";
@@ -703,7 +702,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
         } catch (erro) {
 
-            if (pdfAtual === documento) {
+            if (visualAtual() && pdfAtual === documento) {
 
                 if (erro.name === "AbortError") status.textContent = "Exportação cancelada. Documento preservado.";
                 else mostrarMensagemPDF(status, erro, { operacao: 'Exportar PDF' });
@@ -784,20 +783,20 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
 
     async function duplicarSelecionadas() {
         if (!documento || !iniciarOperacao()) return;
-        const anterior = workspace.capturarEstado(), selecionadas = new Set(miniaturas.selecao.ids), paginaAnterior = paginaAtual;
+        const anterior = workspace.capturarEstado(), selecionadas = new Set(miniaturas.selecao.ids), paginaAnterior = sessaoDocumento.page;
         try {
             const novas = await workspace.duplicarPaginas(miniaturas.selecao.numeros());
-            paginaAtual = novas[0];
+            sessaoDocumento.page = novas[0];
             miniaturas.selecao.ids = new Set(novas.map(n => workspace.obterPaginas()[n - 1].id));
             if (!await atualizarVisualizacaoWorkspace({ preservarPaginas: true })) throw new Error("Não foi possível atualizar a prévia.");
             status.textContent = `${novas.length} página(s) duplicada(s). Alterações ainda não exportadas.`;
         } catch (erro) {
-            workspace.restaurarEstado(anterior); paginaAtual = paginaAnterior; miniaturas.selecao.ids = selecionadas;
+            workspace.restaurarEstado(anterior); sessaoDocumento.page = paginaAnterior; miniaturas.selecao.ids = selecionadas;
             try {
                 documento = documento.atualizar(workspace);
                 await previa.atualizarDocumento(documento);
-                await mostrarPagina(paginaAtual, { propagarErro: true });
-                await miniaturas.atualizarDocumento(documento, paginaAtual);
+                await mostrarPagina(sessaoDocumento.page, { propagarErro: true });
+                await miniaturas.atualizarDocumento(documento, sessaoDocumento.page);
             } catch { previa.limparCanvas(); }
             mostrarMensagemPDF(status, erro);
         } finally { definirOcupado(false); if (ferramentaAtiva()) miniaturas.focarSelecionada(); }
@@ -857,12 +856,12 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             //---------------------------------
 
             if (operacao === "excluir") {
-                const identidadeAtual = selecao ? workspace.obterPaginas()[paginaAtual - 1]?.id : null;
+                const identidadeAtual = selecao ? workspace.obterPaginas()[sessaoDocumento.page - 1]?.id : null;
                 workspace.excluirPaginas(paginas);
                 if (!selecao) miniaturas.selecao.limpar();
                 if (selecao) {
                     const novaPosicao = workspace.obterPaginas().findIndex(p => p.id === identidadeAtual);
-                    paginaAtual = novaPosicao < 0 ? Math.min(paginaAtual, workspace.getTotalPaginas()) : novaPosicao + 1;
+                    sessaoDocumento.page = novaPosicao < 0 ? Math.min(sessaoDocumento.page, workspace.getTotalPaginas()) : novaPosicao + 1;
                 }
 
                 status.textContent =
@@ -909,12 +908,12 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
                 // A exclusão já foi aplicada. Se o novo PDF.js falhar, manter os
                 // índices sincronizados e ocultar o canvas antigo, sem desfazer bytes.
                 documento = documento.atualizar(workspace);
-                paginaAtual = Math.min(paginaAtual, documento.numPages);
+                sessaoDocumento.page = Math.min(sessaoDocumento.page, documento.numPages);
                 await previa.atualizarDocumento(documento);
                 previa.limparCanvas();
-                await miniaturas.atualizarDocumento(documento, paginaAtual);
+                await miniaturas.atualizarDocumento(documento, sessaoDocumento.page);
                 resumo.atualizar(documento.obterDimensoes(), workspace.nomeArquivo, workspace.obterResumoAssinaturas());
-                buscar("#pdf-pagina-atual").textContent = `${paginaAtual} / ${documento.numPages}`;
+                buscar("#pdf-pagina-atual").textContent = `${sessaoDocumento.page} / ${documento.numPages}`;
             }
             status.textContent =
                 "Erro ao gerar PDF: " + erro.message;
@@ -949,6 +948,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         await janelaMontagem.open();
     }
     function destruir() {
+        sessoes.close(sessaoDocumento.id);
         janelaMontagem?.destroy();
         janelaLivreto?.destroy();
         if (!encerramento) {
@@ -982,21 +982,21 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         // Uma união/importação em andamento pode criar pendências ao terminar.
         while (ocupado) await fimOperacao;
         if (!ferramentaAtiva()) return false;
-        return protecao.confirmarDescarte();
+        return protecao.confirmarDescarte(sessoes.pending());
     };
     destruir.podeAlternar = () => ![...raiz.querySelectorAll("dialog")].some(dialogo => dialogo.open) && !(janelaExportacao.aberta && janelaExportacao.dono === raiz);
-    destruir.estadoTrabalho = () => ({ pending: workspace.alterado, busy: ocupado || !destruir.podeAlternar() });
+    destruir.estadoTrabalho = () => ({ pending: sessoes.pending().length > 0, busy: ocupado || !destruir.podeAlternar() });
     destruir.temDocumento = () => !!workspace.pdf;
     destruir.prepararPreviaImpressao = async () => {
         if(!workspace.pdf||!ferramentaAtiva()||!iniciarOperacao())throw new Error('Conclua a operação atual antes de preparar a prévia.');
-        try{return {bytes:await workspace.obterBytes(),page:paginaAtual};}
+        try{return {bytes:await workspace.obterBytes(),page:sessaoDocumento.page};}
         finally{definirOcupado(false);}
     };
     destruir.fonteImpressao = () => {
         if(!workspace.pdf)return null;
         const dimensoes=documento?.obterDimensoes?.()||[];
-        const atual=dimensoes[paginaAtual-1];
-        return atual?{width:atual.largura,height:atual.altura,page:paginaAtual,pages:workspace.getTotalPaginas(),name:workspace.obterNomeExportacao()}:null;
+        const atual=dimensoes[sessaoDocumento.page-1];
+        return atual?{width:atual.largura,height:atual.altura,page:sessaoDocumento.page,pages:workspace.getTotalPaginas(),name:workspace.obterNomeExportacao()}:null;
     };
     destruir.imprimirDocumento = async (state,scale=100) => {
         const bridge=globalThis.window?.desktop4PrintShops;
@@ -1007,6 +1007,105 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             return await bridge.imprimirDocumento({session:state.session,revision:state.revision,scale,name,operation:crypto.randomUUID().replaceAll('-','')},bytes);
         } finally {definirOcupado(false);}
     };
+    // Um painel, uma fonte visual ativa. Os diálogos e edições em curso retêm seu dono.
+    destruir.documentoAtivo = () => sessaoDocumento.id;
+    destruir.abrirEmSessao = arquivo => trocarDocumento(null, arquivo);
+    destruir.ativarDocumento = id => trocarDocumento(id);
+
+    const arquivoAba = buscar("#pdf-arquivo-aba");
+    arquivoAba.addEventListener("change", async () => {
+        const arquivo = arquivoAba.files[0];
+        arquivoAba.value = "";
+        if (!arquivo) return;
+        try {
+            if (workspace.pdf) await trocarDocumento(null, arquivo);
+            else await abrirArquivo(arquivo);
+        } catch (erro) { mostrarMensagemPDF(status, erro, { operacao: "Abrir em nova aba" }); }
+    });
+
+    function atualizarOutrosDocumentos() {
+        const lista = buscar("#pdf-outros-documentos");
+        lista.replaceChildren();
+        for (const sessao of sessoes.inactive()) {
+            const botao = document.createElement("button");
+            botao.type = "button";
+            botao.textContent = "Fechar " + sessao.workspace.nomeArquivo;
+            botao.addEventListener("click", () => fecharInativo(sessao.id));
+            const ativar = document.createElement("button");
+            ativar.type = "button";
+            ativar.textContent = sessao.workspace.nomeArquivo;
+            ativar.addEventListener("click", () => trocarDocumento(sessao.id).catch(erro =>
+                mostrarMensagemPDF(status, erro, { operacao: "Alternar documento" })));
+            lista.append(ativar, botao);
+        }
+        lista.hidden = !lista.childElementCount;
+    }
+
+    async function fecharInativo(id) {
+        const alvo = sessoes.get(id);
+        if (!alvo || alvo === sessaoDocumento || !destruir.podeAlternar() || !iniciarOperacao()) return;
+        try {
+            const versao = alvo.workspace.capturarVersao();
+            if (alvo.workspace.alterado && !await protecao.confirmarDescarte([alvo])) return;
+            if (encerrada || sessoes.get(id) !== alvo || alvo.workspace.pdf !== versao.pdf ||
+                alvo.workspace.revisao !== versao.revisao) return;
+            sessoes.close(id);
+            protecao.atualizar();
+            atualizarOutrosDocumentos();
+        } finally {
+            if (!encerrada) definirOcupado(false);
+        }
+    }
+
+    async function trocarDocumento(id, arquivo) {
+        if (id === sessaoDocumento.id) return id;
+        if (!destruir.podeAlternar() || !iniciarOperacao()) return false;
+        const anterior = sessaoDocumento;
+        let destino;
+        function vincular(sessao) {
+            sessoes.activate(sessao.id);
+            sessaoDocumento = sessao;
+            workspace = sessao.workspace;
+            protecao.workspace = workspace;
+            protecao.atualizar();
+            controlesVisualizacao.pausar();
+            miniaturas.selecao = sessao.selection;
+            paginaDesejada = sessao.page;
+            documento = null;
+            previa.limparCanvas();
+            status.textContent = "";
+            detalhes.hidden = true;
+            informacoes.setAttribute("aria-expanded", "false");
+        }
+        try {
+            if (arquivo) {
+                const novo = new PDFWorkspace(() => protecao.atualizar());
+                await novo.abrir(arquivo);
+                if (encerrada) return false;
+                destino = sessoes.create(novo);
+            } else {
+                destino = sessoes.get(id);
+                if (!destino) return false;
+            }
+            vincular(destino);
+            await miniaturas.limpar();
+            if (!await atualizarVisualizacaoWorkspace({ vigente: sessoes.visualGuard() }))
+                throw new Error("Prévia indisponível.");
+            atualizarOutrosDocumentos();
+            return destino.id;
+        } catch (erro) {
+            if (destino && !encerrada) {
+                vincular(anterior);
+                if (arquivo) sessoes.close(destino.id);
+                await miniaturas.limpar();
+                if (workspace.pdf) await atualizarVisualizacaoWorkspace({ vigente: sessoes.visualGuard() });
+            }
+            throw erro;
+        } finally {
+            if (!encerrada) definirOcupado(false);
+        }
+    }
+
     destruir.abrirArquivo = abrirArquivo;
     destruir.adicionarArquivos = adicionarAoDocumento;
     destruir.abrirLeitorExterno = async () => {

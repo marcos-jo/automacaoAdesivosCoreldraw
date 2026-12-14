@@ -37,6 +37,27 @@ export async function testarAbasBrowser({ avaliar, clicar, esperarTela, pronto, 
         await avaliar(`(async()=>{const {PDFDocument}=await import('/vendor/pdf-lib/pdf-lib.js');const p=await PDFDocument.create();for(let i=0;i<${total};i++)p.addPage([600,900]);const d=new DataTransfer();d.items.add(new File([await p.save()],'abas-${total}.pdf'));const e=document.querySelector('#pdf-arquivo');e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         await pronto();
         if (total === 100) {
+            await avaliar(`(async()=>{const {PDFDocument}=await import('/vendor/pdf-lib/pdf-lib.js');
+                const p=await PDFDocument.create();p.addPage([211,311]);const d=new DataTransfer();
+                d.items.add(new File([await p.save()],'segunda.pdf'));const e=document.querySelector('#pdf-arquivo-aba');
+                e.files=d.files;e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+            await esperarTela("document.querySelector('#pdf-nome').textContent==='segunda.pdf' && !document.querySelector('#pdf-salvar-copia').disabled","Segunda aba");
+            for (const [key,name,count,width] of [['s','atalho-segunda',1,211],['e','atalho-primeira',100,600]]) {
+                await avaliar("document.querySelector('#pdf-miniaturas').focus()");
+                await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',modifiers:2,key,code:'Key'+key.toUpperCase(),windowsVirtualKeyCode:key.toUpperCase().charCodeAt(0)});
+                await cdp('Input.dispatchKeyEvent',{type:'keyUp',key,code:'Key'+key.toUpperCase()});
+                await esperarTela("document.querySelector('#app-exportacao-dialogo').open","Exportação da aba ativa");
+                await avaliar("document.querySelector('#app-exportacao-nome').value="+JSON.stringify(name));
+                await clicar('#app-exportacao-confirmar');
+                const pdf = await baixar(name+'.pdf',count);
+                assert.equal(pdf.getPage(0).getWidth(),width);
+                await pronto();
+                if (key==='s') {
+                    await clicar('#pdf-outros-documentos button');
+                    await esperarTela("document.querySelector('#pdf-nome').textContent==='abas-100.pdf' && !document.querySelector('#pdf-salvar-copia').disabled","Retorno ao primeiro PDF");
+                }
+            }
+            await clicar('#pdf-outros-documentos button:last-child');
             async function arrastarTexto(id) {
                 const box = await avaliar(`(() => {
                     const el = document.getElementById('${id}');

@@ -1,3 +1,4 @@
+import { verificarPainelSessoes } from "./helpers/pdf-document-panel-browser.mjs";
 // Validação opcional com Chrome/Edge instalado, sem dependências adicionais.
 // Executar: node tests/pdf-browser-smoke.mjs (BROWSER_PATH pode indicar o executável).
 import assert from "node:assert/strict";
@@ -195,6 +196,7 @@ try {
     await esperarTela(`!!document.querySelector('[data-tool="pdfs"]')`, "Menu inicial");
     await clicarUsuario('[data-tool="pdfs"]');
     await esperarTela(`!!document.querySelector('#pdf-ferramenta')`, "Editor");
+    if (process.env.APP_TESTE_ABAS_APENAS) assert.equal(await avaliar("("+verificarPainelSessoes.toString()+")()"),true);
     if (process.env.APP_TESTE_ABAS_APENAS || !process.env.PDF_TESTE_ASSINATURAS_APENAS && !process.env.PDF_TESTE_UX_APENAS) await testarAbasBrowser({ avaliar, clicar, pronto, esperarTela, imagem, baixar, cdp, contarUnload,
         navegarECancelar: async () => {
             dialogoNativo=null; const tarefa=cdp('Page.navigate',{url:'about:blank'});
