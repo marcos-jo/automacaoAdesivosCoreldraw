@@ -103,6 +103,38 @@ export async function verificarPainelSessoes() {
         if (await control.ativarDocumento(a) || control.estadoTrabalho().pending || control.documentoAtivo() !== b)
             throw Error("Descarte não isolado");
         check("B após descartar A","2 / 2","1,2",false,2);
+        const c = await control.abrirEmSessao(await file("C.pdf",3,rgb(1,0,0)));
+        find("#pdf-girar-direita").click();
+        async function settled() {
+            for (let i=0;i<300 && control.estadoTrabalho().busy;i++) await new Promise(r=>setTimeout(r,10));
+            if (control.estadoTrabalho().busy) throw Error("Operação não terminou");
+        }
+        await settled();
+        await control.ativarDocumento(b);
+        let gravado;
+        const bridgeOriginal = window.desktop4PrintShops;
+        try {
+            let aceitar = false;
+            window.desktop4PrintShops = {estadoDocumento() {}, salvarPDF: async bytes => {
+                if (aceitar) gravado = bytes.slice();
+                return {saved: aceitar};
+            }};
+            for (const salvar of [false,true]) {
+                aceitar = salvar;
+                find("#pdf-outros-documentos button:last-child").click();
+                if (find("#pdf-salvar-fechar").hidden) throw Error("Salvar ausente");
+                find("#pdf-salvar-fechar").click();
+                await settled();
+                if (control.estadoTrabalho().pending === salvar) throw Error("Fechamento incorreto");
+                check("B após salvar/cancelar destino de C","2 / 2","1,2",false,2);
+            }
+        } finally {
+            if (bridgeOriginal) window.desktop4PrintShops = bridgeOriginal;
+            else delete window.desktop4PrintShops;
+        }
+        const copia = await PDFDocument.load(gravado);
+        if (copia.getPageCount() !== 3 || copia.getPage(0).getRotation().angle !== 90 ||
+            await control.ativarDocumento(c)) throw Error("Cópia não corresponde à aba editada");
         const finalizar = await segurarPagina(2,1);
         await control();
         await finalizar();

@@ -113,6 +113,7 @@ export function renderPDFInterface(app, aoAlterarPainel = () => {}) {
                 <p id="pdf-confirmar-mensagem">Você possui alterações no documento atual que ainda não foram exportadas. Se sair agora, essas alterações serão perdidas.</p>
                 <div class="pdf-confirmacao-acoes">
                     <button id="pdf-continuar-editando" type="button" autofocus>Continuar editando</button>
+                    <button id="pdf-salvar-fechar" type="button" hidden>Salvar cópia e fechar</button>
                     <button id="pdf-descartar-sair" type="button">Descartar e sair</button>
                 </div>
             </dialog>

@@ -1046,7 +1046,18 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         if (!alvo || alvo === sessaoDocumento || !destruir.podeAlternar() || !iniciarOperacao()) return;
         try {
             const versao = alvo.workspace.capturarVersao();
-            if (alvo.workspace.alterado && !await protecao.confirmarDescarte([alvo])) return;
+            if (alvo.workspace.alterado) {
+                const escolha = await protecao.confirmarDescarte([alvo], !!window.desktop4PrintShops?.salvarPDF);
+                if (!escolha) return;
+                if (escolha === "salvar") {
+                    try {
+                        await sessoes.save(bytes => salvarArquivoPDF(bytes, alvo.workspace.obterNomeExportacao()), id);
+                    } catch (erro) {
+                        if (erro.name !== "AbortError") mostrarMensagemPDF(status, erro, { operacao: "Salvar cópia" });
+                        return;
+                    }
+                }
+            }
             if (encerrada || sessoes.get(id) !== alvo || alvo.workspace.pdf !== versao.pdf ||
                 alvo.workspace.revisao !== versao.revisao) return;
             sessoes.close(id);

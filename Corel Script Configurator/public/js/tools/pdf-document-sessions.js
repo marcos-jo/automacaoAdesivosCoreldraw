@@ -40,8 +40,8 @@ export class PDFDocumentSessions {
         return () => !!this.#active && generation === this.#generation;
     }
 
-    async save(write) {
-        const origin = this.#active;
+    async save(write, id = this.#active?.id) {
+        const origin = this.#sessions.get(id);
         if (!origin) throw new Error("Nenhuma sessão ativa.");
         const workspace = origin.workspace;
         const version = workspace.capturarVersao();

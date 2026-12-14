@@ -19,6 +19,9 @@ export class PDFProtecao {
         this.permanecer = () => this.finalizar(false);
         // O evento close é enfileirado: pode chegar depois de uma nova abertura.
         this.aoFechar = () => { if (!this.dialogo.open) this.finalizar(false); };
+        this.salvar = raiz.querySelector("#pdf-salvar-fechar");
+        this.salvarAoFechar = () => { if (!this.salvar.hidden) this.finalizar("salvar"); };
+        this.salvar.addEventListener("click", this.salvarAoFechar);
         this.sair = () => this.finalizar(true);
         this.continuar.addEventListener("click", this.permanecer);
         this.descartar.addEventListener("click", this.sair);
@@ -36,13 +39,15 @@ export class PDFProtecao {
         this.observando = pendente;
     }
 
-    confirmarDescarte(pendentes) {
+    confirmarDescarte(pendentes, permitirSalvar = false) {
         if (this.encerrada) return Promise.resolve(false);
         if (this.confirmacao) return this.confirmacao;
         if (!(pendentes ? pendentes.length : this.workspace.alterado)) return Promise.resolve(true);
         if (this.mensagem) this.mensagem.textContent = pendentes?.length
             ? "Descartar as alterações não exportadas de " + pendentes.map(s => s.workspace.nomeArquivo).join(", ") + "?"
             : this.textoOriginal;
+        this.salvar.hidden = !permitirSalvar;
+        if (permitirSalvar) this.mensagem.textContent = "Como deseja fechar " + pendentes[0].workspace.nomeArquivo + "? Há alterações não exportadas.";
         this.confirmacao = new Promise(resolve => { this.resolver = resolve; });
         const resposta = this.confirmacao;
         try {
@@ -69,6 +74,7 @@ export class PDFProtecao {
         this.finalizar(false);
         this.janela.removeEventListener("beforeunload", this.antesDeFechar);
         this.observando = false;
+        this.salvar.removeEventListener("click", this.salvarAoFechar);
         this.continuar.removeEventListener("click", this.permanecer);
         this.descartar.removeEventListener("click", this.sair);
         this.dialogo.removeEventListener("cancel", this.cancelar);
