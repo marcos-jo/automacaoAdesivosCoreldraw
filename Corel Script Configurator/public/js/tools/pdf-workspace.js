@@ -10,6 +10,7 @@ import { redimensionarDocumento, validarRedimensionamento, verificarCancelamento
 import { diagnosticarAssinaturas, exigirOperacaoSemAssinatura, assinaturaImpedeAlteracao } from "./pdf-signatures.js";
 import { reconstruirCopiaImpressao, cancelarImpressao } from "./pdf-print-copy.js";
 import { validarEstruturaRecorte, conferirEstruturaRecorte } from "./pdf-crop-structure.js";
+import { conferirCatalogos, validarCamadas, copiarPaginasComCamadas, chaveCamadas, recusarCamadas } from "./pdf-combine-layers.js";
 import { diagnosticarSerializacao, exigirSerializacaoCompativel } from "./pdf-xref-policy.js";
 
 const recortadosComEstrutura = new WeakSet();
@@ -126,7 +127,7 @@ export class PDFWorkspace {
     // Acrescentar PDFs sem perder as edições
     //---------------------------------
 
-    async adicionarArquivos(arquivos, nomeArquivo = "arquivos_unidos.pdf", { substituir = false, fontes = null } = {}) {
+    async adicionarArquivos(arquivos, nomeArquivo = "arquivos_unidos.pdf", { substituir = false, fontes = null, ajuste = "original" } = {}) {
         const versao = this.capturarVersao(), geracao = ++this.geracaoUniao;
         const verificarVigencia = () => {
             if (this.geracaoUniao !== geracao || this.pdf !== versao.pdf || this.revisao !== versao.revisao) {
@@ -160,6 +161,13 @@ export class PDFWorkspace {
                 ? await PDFDocument.load(await this.obterBytes())
                 : await PDFDocument.create();
 
+            const documentos = preparadas.map(item => item.origem);
+            if (this.pdf && !substituir) documentos.unshift(resultado);
+            for (const pdf of documentos) if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
+            conferirCatalogos(documentos);
+            const camadas = documentos.filter(validarCamadas).length;
+            if (camadas > 1 || (camadas && ajuste !== "original")) recusarCamadas();
+
             let adicionadas = 0;
             const origens = substituir ? [] : [...this.origensAssinaturas];
 
@@ -167,7 +175,9 @@ export class PDFWorkspace {
 
                 try {
 
-                    const paginas = await resultado.copyPages(origem, origem.getPageIndices());
+                    const paginas = origem.catalog.has(chaveCamadas)
+                        ? await copiarPaginasComCamadas(origem, resultado, origem.getPageIndices())
+                        : await resultado.copyPages(origem, origem.getPageIndices());
 
                     if (!paginas.length) {
                         throw new Error("O arquivo não possui páginas.");

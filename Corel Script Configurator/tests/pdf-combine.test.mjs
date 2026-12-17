@@ -89,3 +89,96 @@ test('perfis globais PDF, camadas e formulários bloqueiam antes de modificar o 
         assert.equal(session.pages.length,2);
     }
 });
+
+test('uniao: os recursos de pagina e os estados de tela e impressao apontam aos mesmos grupos apos exportar', async () => {
+    const pdf = await PDFDocument.create();
+    const page = pdf.addPage([200, 120]);
+    const obj = value => pdf.context.obj(value);
+    const { PDFString } = await import('../public/vendor/pdf-lib/pdf-lib.js');
+    const grupos = ['ON', 'OFF'].map((view, i) => pdf.context.register(obj({
+        Type: 'OCG', Name: PDFString.of('Mesmo nome'),
+        Usage: { View: { ViewState: view }, Print: { PrintState: i ? 'ON' : 'OFF' } }
+    })));
+    page.node.set(PDFName.of('Resources'), obj({ Properties: { V: grupos[0], P: grupos[1] } }));
+    pdf.catalog.set(PDFName.of('OCProperties'), obj({ OCGs: grupos, D: {
+        BaseState: 'ON', OFF: [grupos[1]], Order: grupos,
+        AS: ['View', 'Print'].map(evento => ({ Event: evento, Category: [evento], OCGs: grupos }))
+    } }));
+    const arquivo = new File([await pdf.save()], 'grupos.pdf');
+    const livre = await PDFDocument.create();
+    livre.addPage([90, 60]);
+    const controle = new File([await livre.save()], 'livre.pdf');
+    for (const ordem of [[arquivo, controle], [controle, arquivo]]) {
+        const draft = new PDFCombinacao();
+        await draft.add(ordem);
+        const unido = new File([await draft.build()], 'unido.pdf');
+        const ws = new PDFWorkspace();
+        await assert.rejects(ws.adicionarArquivos([unido], 'saida.pdf', { ajuste: 'ajustar' }), { codigo: 'PDF_CAMADAS_INCOMPATIVEIS' });
+        await ws.adicionarArquivos([unido]);
+        const saida = await PDFDocument.load(await ws.obterBytes());
+        const indice = ordem.indexOf(arquivo);
+        assert.equal(saida.getPage(indice).getWidth(), 200);
+        assert.equal(saida.getPage(1 - indice).getWidth(), 90);
+        const config = saida.catalog.lookup(PDFName.of('OCProperties'));
+        const refs = config.lookup(PDFName.of('OCGs')).asArray();
+        const props = saida.getPage(indice).node.Resources().lookup(PDFName.of('Properties'));
+        assert.notEqual(refs[0], refs[1]);
+        assert.equal(props.get(PDFName.of('V')), refs[0]);
+        assert.equal(props.get(PDFName.of('P')), refs[1]);
+        assert.equal(config.lookup(PDFName.of('D')).lookup(PDFName.of('OFF')).get(0), refs[1]);
+    }
+    const duplo = new PDFCombinacao();
+    await duplo.add([arquivo, arquivo]);
+    await assert.rejects(duplo.build(), { codigo: 'PDF_CAMADAS_INCOMPATIVEIS' });
+});
+
+test('união com camadas e destinos XYZ preserva a identidade das páginas nas duas cópias', async () => {
+    const { PDFHexString } = await import('../public/vendor/pdf-lib/pdf-lib.js');
+    const pdf = await PDFDocument.create();
+    const obj = valor => pdf.context.obj(valor);
+    const registrar = valor => pdf.context.register(obj(valor));
+    const nome = PDFName.of;
+    const chaves = ['A', 'B'].map(t => PDFHexString.fromText(t));
+    const grupos = chaves.map(Name => registrar({ Type: 'OCG', Name }));
+    const paginas = grupos.map((grupo, i) => {
+        const pagina = pdf.addPage([200 + i, 120]);
+        pagina.node.set(nome('Resources'), obj({ Properties: { Camada: grupo } }));
+        return pagina;
+    });
+    pdf.catalog.set(nome('OCProperties'), obj({ OCGs: grupos, D: { ON: grupos, OFF: [], Order: grupos, RBGroups: [] } }));
+    pdf.catalog.set(nome('Extensions'), obj({ ADBE: { BaseVersion: '1.7', ExtensionLevel: 3 } }));
+    const pares = chaves.flatMap((chave, i) => [chave, registrar({ D: [paginas[i].ref, 'XYZ', -4, 245, 0] })]);
+    pdf.catalog.set(nome('Names'), obj({ Dests: { Kids: [registrar({ Limits: chaves, Names: pares })] } }));
+    const raiz = registrar({ Count: 2 });
+    const itens = chaves.map(Dest => registrar({ Title: Dest, Dest, Parent: raiz }));
+    pdf.context.lookup(raiz).set(nome('First'), itens[0]);
+    pdf.context.lookup(raiz).set(nome('Last'), itens[1]);
+    pdf.context.lookup(itens[0]).set(nome('Next'), itens[1]);
+    pdf.context.lookup(itens[1]).set(nome('Prev'), itens[0]);
+    pdf.catalog.set(nome('Outlines'), raiz);
+    const arquivo = new File([await pdf.save()], 'camadas.pdf');
+    const livre = await PDFDocument.create();
+    livre.addPage([90, 60]);
+    const controle = new File([await livre.save()], 'livre.pdf');
+    const draft = new PDFCombinacao();
+    await draft.add([controle, arquivo]);
+    draft.move(2, 0);
+    const ws = new PDFWorkspace();
+    await ws.adicionarArquivos([new File([await draft.build()], 'grupo.pdf')]);
+    const resultado = await PDFDocument.load(await ws.obterBytes());
+    const arvore = resultado.catalog.lookup(nome('Names')).lookup(nome('Dests'));
+    const nomes = arvore.lookup(nome('Kids')).lookup(0).lookup(nome('Names'));
+    assert.deepEqual(resultado.getPages().map(p => p.getWidth()), [201, 90, 200]);
+    for (const [i, posicao] of [2, 0].entries()) {
+        const destino = nomes.lookup(2*i+1).lookup(nome('D'));
+        assert.equal(destino.get(0), resultado.getPage(posicao).ref);
+        assert.equal(destino.get(1), nome('XYZ'));
+        const marcador = resultado.catalog.lookup(nome('Outlines')).lookup(nome(i ? 'Last' : 'First'));
+        assert.equal(marcador.get(nome('Dest')).toString(), nomes.get(2*i).toString());
+    }
+    draft.remove(draft.pages[0].id);
+    await assert.rejects(draft.build(), { codigo: 'PDF_CAMADAS_INCOMPATIVEIS' });
+    pdf.context.lookup(itens[0]).set(nome('Dest'), chaves[1]);
+    const invalido = new File([await pdf.save()], 'destino-incoerente.pdf');
+    await assert.rejects(new PDFCombinacao().add([invalido]), { codigo: 'PDF_CAMADAS_INCOMPATIVEIS' });
+});

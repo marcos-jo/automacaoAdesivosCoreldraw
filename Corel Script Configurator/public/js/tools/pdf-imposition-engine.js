@@ -1,4 +1,5 @@
-import {PDFDocument, PDFName, PDFArray, PDFNumber, PDFObjectCopier, degrees, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath} from '/vendor/pdf-lib/pdf-lib.js';
+import {validarCamadas, chaveCamadas} from "./pdf-combine-layers.js";
+import {PDFPage, PDFDocument, PDFName, PDFArray, PDFNumber, PDFObjectCopier, degrees, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath} from '/vendor/pdf-lib/pdf-lib.js';
 import {planejarMontagem, mmParaPt} from './pdf-imposition-layout.js';
 import {planejarLivreto} from './pdf-booklet-layout.js';
 import {diagnosticarMontagem, PDFMontagemCompatibilidadeErro} from './pdf-imposition-compatibility.js';
@@ -17,13 +18,26 @@ export async function gerarMontagem(bytes,config,{signal,previsualizarExcesso=fa
     cancel(signal);
     const source=await PDFDocument.load(new Uint8Array(bytes));
     const compatibility=diagnosticarMontagem(source);
-    if(compatibility.necessitaPreparacao)throw new PDFMontagemCompatibilidadeErro(compatibility);
+    const camadas = source.catalog.has(chaveCamadas);
+    if (camadas && ['repeat', 'nup', 'livreto'].includes(config.modo) && compatibility.bloqueios.length === 1 &&
+        compatibility.bloqueios[0].codigo === 'OCProperties' &&
+        compatibility.removiveis.every(item => ['marcadores', 'destinos'].includes(item.codigo))) {
+        try {
+            validarCamadas(source);
+        } catch (erro) {
+            if (erro.codigo !== 'PDF_CAMADAS_INCOMPATIVEIS') throw erro;
+            throw new PDFMontagemCompatibilidadeErro(compatibility);
+        }
+    } else if(compatibility.necessitaPreparacao)throw new PDFMontagemCompatibilidadeErro(compatibility);
     const repetirPorPagina = config.modo === 'repeat' && config.repetirPorPagina;
     if (repetirPorPagina && source.getPageCount() > 1000) throw Error('Step & Repeat por grade aceita até 1.000 páginas de origem.');
     const selected=config.modo==='livreto'||repetirPorPagina?Array.from({length:source.getPageCount()},(_,i)=>i+1):config.paginas;
     if(!Array.isArray(selected)||!selected.length||selected.length>10000||selected.some(n=>n!==null&&(!Number.isInteger(n)||n<1||n>source.getPageCount())))throw Error('Seleção de páginas inválida. Use 0 no campo da interface para uma posição vazia.');
     const avisos=new Set(['Montagem não altera o papel nem a escala do driver. Ao imprimir, desative N-up/livreto e confira escala 100%.','Fidelidade de ICC, cores especiais e sobreimpressão ainda requer conferência no RIP.']);
     const infos=new Map();
+    if (camadas && compatibility.removiveis.length) {
+        avisos.add('Os marcadores e destinos do original não são transferidos para as folhas de montagem.');
+    }
     for(const number of new Set(selected.filter(Boolean))){
         const page=source.getPage(number-1);
         if(page.node.Annots()?.size())throw Error(`Página ${number}: anotações ou formulários podem ter aparência impressa. Prepare uma cópia antes de montar.`);
@@ -60,6 +74,8 @@ export async function gerarMontagem(bytes,config,{signal,previsualizarExcesso=fa
 // Mesmos Forms vetoriais e transformações para montagem, faces e leitura do livreto.
 async function materializar(plan,source,infos,signal){
     const output=await PDFDocument.create(),copier=PDFObjectCopier.for(source.context,output.context),cache=new Map();
+    const camadas = source.catalog.has(chaveCamadas);
+    if (camadas) output.catalog.set(chaveCamadas, copier.copy(source.catalog.get(chaveCamadas)));
     for(let i=0;i<plan.folhas.length;i++){
         cancel(signal);const sheet=output.addPage([mmParaPt(plan.folha.largura),mmParaPt(plan.folha.altura)]);
         for(const placement of plan.folhas[i]){
@@ -71,7 +87,12 @@ async function materializar(plan,source,infos,signal){
             let embedded=cache.get(key);
             if(!embedded){
                 page.pushOperators(); // Normaliza também páginas originalmente vazias na cópia.
-                embedded=await output.embedPage(page,box);await embedded.embed();
+                // embedPage entre documentos cria outro copiador e duplica os grupos.
+                // No contexto de saída o Form usa as mesmas referências do catálogo.
+                const origem = camadas
+                    ? PDFPage.of(copier.copy(page.node), output.context.nextRef(), output)
+                    : page;
+                embedded=await output.embedPage(origem,box);await embedded.embed();
                 const group=page.node.get(N('Group'));
                 if(group)output.context.lookup(embedded.ref).dict.set(N('Group'),copier.copy(group));
                 cache.set(key,embedded);

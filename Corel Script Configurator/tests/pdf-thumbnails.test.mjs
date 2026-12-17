@@ -519,3 +519,26 @@ test("cache LRU permanece limitado ao percorrer 350 páginas e libera todos os c
         delete globalThis.document;
     }
 });
+
+test("usa a previa apenas para a pagina selecionada e conserva seu canvas original", async () => {
+    const desenhos = [];
+    globalThis.document = { createElement(tag) {
+        const elemento = new Elemento(tag);
+        if (tag === "canvas") elemento.getContext = () => ({ drawImage: (...args) => desenhos.push(args) });
+        return elemento;
+    } };
+    const miniaturas = new PDFMiniaturas(new Elemento("div"), () => {});
+    try {
+        const { pdf, renderizadas } = documento(2);
+        const previa = { width: 800, height: 400 };
+        miniaturas.definirDocumento(pdf, 2, previa);
+        await miniaturas.processamento;
+        assert.deepEqual(desenhos, [[previa, 0, 0, 112, 56]]);
+        assert.deepEqual(renderizadas.map(item => item.numero), [1]);
+        assert.equal(miniaturas.itens.get(2).estado, "pronto");
+        assert.deepEqual(previa, { width: 800, height: 400 });
+    } finally {
+        await miniaturas.destruir();
+        delete globalThis.document;
+    }
+});

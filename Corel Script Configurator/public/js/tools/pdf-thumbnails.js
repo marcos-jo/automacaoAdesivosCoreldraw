@@ -69,9 +69,21 @@ export class PDFMiniaturas {
         if (this.container.style.height !== valor) this.container.style.height = valor;
     }
 
-    definirDocumento(pdf, selecionada = 1) {
+    definirDocumento(pdf, selecionada = 1, previa = null) {
         if (this.encerrada) return;
         this.pdf = pdf;
+        if (previa?.width && previa.height) {
+            const escala = Math.min(112 / previa.width, 126 / previa.height, 1);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(previa.width * escala));
+            canvas.height = Math.max(1, Math.round(previa.height * escala));
+            canvas.className = "pdf-miniatura-canvas";
+            const contexto = canvas.getContext("2d");
+            if (contexto) {
+                contexto.drawImage(previa, 0, 0, canvas.width, canvas.height);
+                this.guardarCanvas(this.chave(selecionada), canvas);
+            }
+        }
         this.ajustarAltura();
         this.selecionada = selecionada;
         this.selecao.atualizar(Array.from({ length: pdf.numPages }, (_, i) => pdf.paginas?.[i]?.id ?? String(i + 1)), selecionada);

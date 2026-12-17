@@ -28,17 +28,31 @@ export function instalarImportacaoDesktop(raiz,{iniciar=()=>true,finalizar=()=>{
     const unsubscribe=desktop.observarImportacao?.(event=>{
         const job=active;if(!job||job.id!==event.jobId||job.cancelled||encerrada)return;
         try{
-            if(event.kind==='selection'){progress.close();conferencia.iniciar(event.files,()=>void cancel());job.selected=true;job.total=event.files.length;job.wake?.();}
-            else if(event.kind==='stage') {job.index=event.index;conferencia.etapa(event.index,event.state);}
+            if(event.kind==='selection'){
+                job.selected=true;
+                job.total=event.files.length;
+                job.individual=job.editor && job.total===1 && event.files[0].type==='PDF';
+                if(!job.individual){
+                    progress.close();
+                    conferencia.iniciar(event.files,()=>void cancel());
+                }
+                job.wake?.();
+            }
+            else if(event.kind==='stage') {job.index=event.index;if(!job.individual)conferencia.etapa(event.index,event.state);}
             else if(event.kind==='entry'){
                 if(!Number.isInteger(event.index)||event.index<0||event.index>=job.total||job.received.has(event.index))throw Error('Sequência de importação inválida.');
                 job.received.add(event.index);
+                if(job.individual){
+                    job.file=asFile(event.entry);
+                    job.wake?.();
+                    return;
+                }
                 job.queue=job.queue.then(async()=>{if(!job.cancelled&&!job.error&&!encerrada)await conferencia.arquivo(event.index,asFile(event.entry));}).catch(error=>{
                     if(job.cancelled||encerrada||job.error)return;job.error=error;job.index=event.index;conferencia.falhar(event.index);job.wake?.();void desktop.cancelarImportacao().catch(()=>{});
                 });
                 job.wake?.();
             }
-        }catch(error){job.error=error;if(job.selected)conferencia.falhar(job.index);job.wake?.();void desktop.cancelarImportacao().catch(()=>{});}
+        }catch(error){job.error=error;if(job.selected&&!job.individual)conferencia.falhar(job.index);job.wake?.();void desktop.cancelarImportacao().catch(()=>{});}
     });
     if(desktop.importarArquivos) {
         progress=document.createElement('dialog');progress.id='pdf-import-progress';progress.className='app-exportacao-dialogo';
@@ -55,7 +69,7 @@ export function instalarImportacaoDesktop(raiz,{iniciar=()=>true,finalizar=()=>{
         const unified=!!desktop.importarArquivos&&input.accept.includes('.doc');
         if(unified&&!iniciar())return;
         escolhendo=true;
-        let files;const job={id:crypto.randomUUID(),queue:Promise.resolve(),received:new Set(),cancelled:false,index:0};active=job;
+        let files;const job={editor:input.id==='pdf-arquivo',id:crypto.randomUUID(),queue:Promise.resolve(),received:new Set(),cancelled:false,index:0};active=job;
         try {
             if(unified){raiz.querySelector('#pdf-status').textContent='Importando arquivos…';progress.querySelector('button').disabled=false;progress.showModal();}
             const progressive=unified&&!!desktop.observarImportacao&&!!conferencia;
@@ -68,21 +82,24 @@ export function instalarImportacaoDesktop(raiz,{iniciar=()=>true,finalizar=()=>{
                 if(job.cancelled){conferencia.cancelar();raiz.querySelector('#pdf-status').textContent='Importação cancelada.';return;}
                 if(job.error)throw job.error;
                 if(job.total!==entries.count)throw Error('A seleção recebida está incompleta.');
-                const preparada = await conferencia.concluir();
-                raiz.querySelector('#pdf-status').textContent = preparada === false
-                    ? 'Confira os arquivos com falha na janela de importação.' : 'Seleção preparada. Confira os arquivos antes de combinar.';
-                return;
-            }
-            if(!entries.length){if(unified)raiz.querySelector('#pdf-status').textContent='Importação cancelada.';return;}
-            files=entries.map(asFile);
-            if(unified)raiz.querySelector('#pdf-status').textContent='Seleção preparada. Confira os arquivos antes de combinar.';
+                if(job.individual){
+                    files=[job.file];
+                }else{
+                    const preparada = await conferencia.concluir();
+                    raiz.querySelector('#pdf-status').textContent = preparada === false
+                        ? 'Confira os arquivos com falha na janela de importação.' : 'Seleção preparada. Confira os arquivos antes de combinar.';
+                    return;
+                }
+            }else if(!entries.length){if(unified)raiz.querySelector('#pdf-status').textContent='Importação cancelada.';return;}
+            else files=entries.map(asFile);
+            if(unified&&!job.individual)raiz.querySelector('#pdf-status').textContent='Seleção preparada. Confira os arquivos antes de combinar.';
         }catch(error){
             job.error ||= error;
-            if(!encerrada&&!job.cancelled&&job.selected)conferencia.falhar(job.index);
+            if(!encerrada&&!job.cancelled&&job.selected&&!job.individual)conferencia.falhar(job.index);
             await job.queue;
             if(!encerrada){
                 if(job.cancelled){conferencia?.cancelar();raiz.querySelector('#pdf-status').textContent='Importação cancelada.';}
-                else{if(job.selected)conferencia.falhar(job.index);raiz.querySelector('#pdf-status').textContent='Não foi possível importar: '+(job.selected?'falha na preparação da seleção. Nenhum arquivo foi importado.':error.message);}
+                else{if(job.selected&&!job.individual)conferencia.falhar(job.index);raiz.querySelector('#pdf-status').textContent='Não foi possível importar: '+(job.selected?'falha na preparação da seleção. Nenhum arquivo foi importado.':error.message);}
             }
         }
         finally {

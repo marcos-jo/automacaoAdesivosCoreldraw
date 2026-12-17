@@ -1,3 +1,4 @@
+import { conferirCatalogos, validarCamadas, recusarCamadas, chaveCamadas, copiarPaginasComCamadas } from "./pdf-combine-layers.js";
 import { EncryptedPDFError, PDFDocument, PDFName, PDFSignature } from "/vendor/pdf-lib/pdf-lib.js";
 import { importarImagem, LIMITE_COMBINACAO } from "./pdf-image-import.js";
 import { exigirOperacaoSemAssinatura } from "./pdf-signatures.js";
@@ -47,7 +48,7 @@ export class PDFCombinacao {
                 exigirOperacaoSemAssinatura(pdf, "unir PDFs");
                 exigirSerializacaoCompativel(pdf, "unir PDFs");
                 if (!pdf.getPageCount()) throw new Error("Documento sem páginas.");
-                if (pdf.catalog.has(PDFName.of("OCProperties"))) throw Object.assign(new Error("PDF com camadas opcionais. A aparência da combinação ainda não foi validada para esse recurso."), { codigo: 'PDF_CAMADAS_INCOMPATIVEIS' });
+                validarCamadas(pdf);
                 if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
                 const form = pdf.catalog.get(PDFName.of("AcroForm"));
                 if (form && pdf.getForm().getFields().some(field => !(field instanceof PDFSignature))) {
@@ -96,11 +97,20 @@ export class PDFCombinacao {
     }
 
     async build() {
+        const documentos = [];
+        let origemComCamadas = false;
         for (const source of this.sources) {
             const pdf = source.pdf || await PDFDocument.load(source.previewBytes, { updateMetadata: false });
             exigirOperacaoSemAssinatura(pdf, "unir PDFs", source.diagnostico ? [source.diagnostico] : []);
             exigirSerializacaoCompativel(pdf, "unir PDFs");
+            documentos.push(pdf);
+            if (validarCamadas(pdf)) {
+                if (origemComCamadas) recusarCamadas();
+                origemComCamadas = true;
+            }
+            if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
         }
+        conferirCatalogos(documentos);
         if (!this.pages.length) throw new Error("Adicione pelo menos uma página.");
         if (this.executar) return this.executar('combinar', {
             fontes: this.sources.map(source => ({ id: source.id, bytes: source.previewBytes })),
@@ -111,7 +121,9 @@ export class PDFCombinacao {
         const copied = new Map();
         for (const source of this.sources) {
             const indices = this.pages.filter(p => p.source === source).map(p => p.index);
-            const pages = await pdf.copyPages(source.pdf, indices);
+            const pages = source.pdf.catalog.has(chaveCamadas)
+                ? await copiarPaginasComCamadas(source.pdf, pdf, indices)
+                : await pdf.copyPages(source.pdf, indices);
             copied.set(source, new Map(indices.map((index, i) => [index, pages[i]])));
         }
         for (const page of this.pages) pdf.addPage(copied.get(page.source).get(page.index));

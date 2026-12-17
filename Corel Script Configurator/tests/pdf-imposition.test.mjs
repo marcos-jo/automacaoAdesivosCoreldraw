@@ -201,3 +201,50 @@ test('bordas N-up uniforme, vagas e folha parcial não criam marcas de peças in
 test('PDF 2×1 contém exatamente dez marcas vetoriais nas coordenadas de contorno e divisão',async()=>{
     const pdf=await fixture();const result=await gerarMontagem(await pdf.save(),{...base,paginas:[1],automatico:false,colunas:2,linhas:1,quantidade:2,modoMarcas:'bordas'});const output=await PDFDocument.load(result.bytes);const stream=output.getPage(0).node.Contents().asArray().map(ref=>Buffer.from(decodePDFRawStream(output.context.lookup(ref)).decode()).toString()).join('\n');const lines=[...stream.matchAll(/(-?[\d.]+) (-?[\d.]+) m\s+(-?[\d.]+) (-?[\d.]+) l/g)];assert.equal(lines.length,10);for(const [i,line] of result.plan.cortesGrupo[0].entries())for(const [j,key] of ['x1','y1','x2','y2'].entries())assert.ok(Math.abs(Number(lines[i][j+1])-mmParaPt(line[key]))<1e-6);
 });
+
+test('Montagem mantém os grupos do Form vinculados ao catálogo nos três modos', async () => {
+    const { PDFString } = await import('../public/vendor/pdf-lib/pdf-lib.js');
+    const pdf = await PDFDocument.create();
+    const pagina = pdf.addPage([200, 120]);
+    const obj = valor => pdf.context.obj(valor);
+    const nome = PDFName.of;
+    const grupos = ['ON', 'OFF'].map((estado, i) => pdf.context.register(obj({
+        Type: 'OCG', Name: PDFString.of('Grupo ' + i),
+        Usage: { View: { ViewState: estado }, Print: { PrintState: i ? 'ON' : 'OFF' } }
+    })));
+    pagina.node.set(nome('Resources'), obj({ Properties: { V: grupos[0], P: grupos[1] } }));
+    pagina.node.set(nome('Contents'), pdf.context.register(pdf.context.flateStream(
+        '/OC /V BDC 10 10 20 20 re f EMC /OC /P BDC 60 60 20 20 re f EMC'
+    )));
+    const config = obj({ BaseState: 'ON', OFF: [grupos[1]], Order: grupos,
+        AS: ['View', 'Print'].map(Event => ({ Event, Category: [Event], OCGs: grupos })) });
+    pdf.catalog.set(nome('OCProperties'), obj({ OCGs: grupos, D: config }));
+    const bytes = await pdf.save();
+    const ajustes = { ...base, quantidade: 2, marcas: false, paginas: [1] };
+    const previa = await gerarMontagem(bytes, ajustes, { somentePlano: true });
+    const saida = await PDFDocument.load(previa.gerarSaida ? await previa.gerarSaida() : previa.bytes);
+    const refs = saida.catalog.lookup(nome('OCProperties')).lookup(nome('OCGs'));
+    const formas = saida.getPage(0).node.Resources().lookup(nome('XObject'));
+    assert.equal(previa.plan.folhas[0].length, 2);
+    assert.ok(formas.keys().length);
+    for (const ref of formas.values()) {
+        const props = saida.context.lookup(ref).dict.lookup(nome('Resources')).lookup(nome('Properties'));
+        assert.equal(props.get(nome('V')), refs.get(0));
+        assert.equal(props.get(nome('P')), refs.get(1));
+    }
+    for (const modo of ['nup', 'livreto']) {
+        const resultado = await gerarMontagem(bytes, { ...ajustes, modo, colunas: 2, linhas: 1 });
+        const montado = await PDFDocument.load(resultado.bytes);
+        const gruposSaida = montado.catalog.lookup(nome('OCProperties')).lookup(nome('OCGs'));
+        const recursos = montado.getPage(0).node.Resources().lookup(nome('XObject'));
+        const forma = montado.context.lookup(recursos.values()[0]);
+        const propriedades = forma.dict.lookup(nome('Resources')).lookup(nome('Properties'));
+        assert.equal(propriedades.get(nome('V')), gruposSaida.get(0));
+        assert.equal(propriedades.get(nome('P')), gruposSaida.get(1));
+    }
+    config.set(nome('Order'), obj([pagina.ref]));
+    const invalido = await pdf.save();
+    for (const modo of ['repeat', 'nup', 'livreto']) {
+        await assert.rejects(gerarMontagem(invalido, { ...ajustes, modo }), e => e.diagnostico?.bloqueios.some(b => b.codigo === 'OCProperties'));
+    }
+});

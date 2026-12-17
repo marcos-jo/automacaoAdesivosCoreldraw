@@ -1,5 +1,11 @@
 # 4PrintShops — Estado do projeto e passagem de contexto
 
+## Prova Corel 1.0.0-experimental.46
+
+Checkpoint local de abertura individual, miniatura e camadas validadas na união e nas três montagens. 118 testes no recorte Git. A prova usa também a prévia já entregue na .45 e identidade própria br.com.4printshops.provacorel46 em pasta extraída, sem Setup ou associação. 131 testes na fonte da prova. A versão da prova está no ASAR. Executável validado por --verify-distribution. Electron oculto com ASAR e diálogos automatizados abriu o sintético, uniu em tamanho original e gerou Step & Repeat. PDFium confirmou alternância tela/impressão. Sem impressão física ou instalação.
+
+Extrair Prova-Corel-46.zip inteiro em caminho curto e abrir 4PrintShops Prova Corel 46.exe. Abrir 01-camadas.pdf, conferir miniatura e quadrado verde. Unir com 02-controle-impressao.pdf, salvar e reabrir na ordem. Na gráfica, testar Step & Repeat 2×1 a 100% sem espaço, comparar a junção das peças com o original em tamanho real e verificar se aparece filete ou corte. Na impressão esperar triângulo vermelho em vez do quadrado verde. Não generalizar a outros perfis.
+
 ## 10/12/2026 - Word em lote no fluxo Importar
 
 Uma chamada ao LibreOffice por grupo com o mesmo filtro de entrada. As cópias temporárias recebem nomes pelo índice da seleção. Cada saída passa pela leitura limitada, inspeção do PDF e verificação do original. O fluxo usa o perfil protegido e o resolvedor de integridade existentes.

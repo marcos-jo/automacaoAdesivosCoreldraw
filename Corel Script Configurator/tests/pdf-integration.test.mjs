@@ -18,6 +18,8 @@ const modulo = codigo => "data:text/javascript;base64," + Buffer.from(codigo).to
 const biblioteca = url("../public/vendor/pdf-lib/pdf-lib.js");
 async function carregar(caminho, caminhos) {
     let codigo = await readFile(new URL(caminho, import.meta.url), "utf8");
+    codigo = codigo.replaceAll('"./pdf-combine-layers.js"', JSON.stringify(url("../public/js/tools/pdf-combine-layers.js")));
+    codigo = codigo.replaceAll('"/vendor/pdf-lib/pdf-lib.js"', JSON.stringify(biblioteca));
     codigo = codigo.replaceAll('"./pdf-feedback.js"', JSON.stringify(url("../public/js/tools/pdf-feedback.js")));
     codigo = codigo.replaceAll('"./pdf-xref-policy.js"', JSON.stringify(url("../public/js/tools/pdf-xref-policy.js")));
     for (const [origem, destino] of Object.entries(caminhos)) {
@@ -58,6 +60,7 @@ const controlador = await carregar("../public/js/tools/pdfs.js", {
     "./pdf-imposition-ui.js": url("../public/js/tools/pdf-imposition-ui.js"),
     "./pdf-image-export.js": url("../public/js/tools/pdf-image-export.js"),
     "./pdf-word-import.js": url("../public/js/tools/pdf-word-import.js"),
+    "./pdf-document-sessions.js": url("../public/js/tools/pdf-document-sessions.js"),
     "./pdf-preview.js": preview,
     "./pdf-thumbnails.js": url("../public/js/tools/pdf-thumbnails.js"),
     "./pdf-interface.js": url("../public/js/tools/pdf-interface.js"),

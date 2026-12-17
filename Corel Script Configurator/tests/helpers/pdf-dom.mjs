@@ -70,7 +70,7 @@ export class Elemento {
     showModal() { this.open = true; }
     close() { this.open = false; }
     focus() { this.focado = true; }
-    getContext() { return {}; }
+    getContext() { return { drawImage() {} }; }
     // O renderizador Node desta fixture é simulado; pixels reais são testados no navegador.
     toDataURL() { return 'data:image/png;base64,c3ludGhldGlj'; }
 }

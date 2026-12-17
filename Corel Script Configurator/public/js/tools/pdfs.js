@@ -1,3 +1,4 @@
+import { EncryptedPDFError } from "/vendor/pdf-lib/pdf-lib.js";
 import { PDFDocumentSessions } from "./pdf-document-sessions.js";
 import { mostrarMensagemPDF } from "./pdf-feedback.js";
 import { abrirRecorte } from "./pdf-crop.js";
@@ -327,7 +328,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         try {
             if (novo && (!await protecao.confirmarDescarte() || !ferramentaAtiva())) return false;
             if (!vigente()) return false;
-            const adicionadas = await workspace.adicionarArquivos(arquivos, nomeArquivo, { substituir: novo, fontes });
+            const adicionadas = await workspace.adicionarArquivos(arquivos, nomeArquivo, { substituir: novo, fontes, ajuste });
             publicada = workspace.capturarVersao();
             if (novo) sessaoDocumento.page = 1;
             if (ajuste !== "original") {
@@ -375,10 +376,10 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
         }
         // Word já convertido acompanha o lote como PDF, com relatório para conferência.
         if (arquivos.length > 1 || arquivos.some(file=>file.wordReport) || arquivos.length === 1 && !/\.pdf$/i.test(arquivos[0].name)) void uniao.abrir(arquivos);
-        else abrirArquivo(arquivos[0]).catch(()=>{});
+        else abrirArquivo(arquivos[0], { leituraProtegida: !!event.detail?.files }).catch(()=>{});
     });
     let geracaoAberturaInterface = 0;
-    async function abrirArquivo(arquivo) {
+    async function abrirArquivo(arquivo, { leituraProtegida = false } = {}) {
         if (!arquivo || !iniciarOperacao()) return false;
 
         const tentativa = ++geracaoAberturaInterface;
@@ -412,6 +413,12 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             if (erro.codigo === "PDF_ABERTURA_OBSOLETA" || !vigente()) return false;
             workspace.restaurarEstado(anterior);
             sessaoDocumento.page = paginaAnterior;
+            if (leituraProtegida && (erro instanceof EncryptedPDFError || erro.message === new EncryptedPDFError().message)) {
+                status.textContent = "PDF protegido. Confira as opções de leitura.";
+                definirOcupado(false);
+                await uniao.abrir([arquivo]);
+                return false;
+            }
             console.error(erro);
             mostrarMensagemPDF(status, erro, { operacao: 'Abrir PDF' });
             throw erro;
@@ -512,7 +519,7 @@ export function renderPDFs(app = document.getElementById("app"), { exportacao = 
             raiz.classList.toggle("pdf-com-documento", true);
             buscar("#pdf-painel-miniaturas").hidden = false;
             if (preservarPaginas) await miniaturas.atualizarDocumento(documento, sessaoDocumento.page);
-            else miniaturas.definirDocumento(documento, sessaoDocumento.page);
+            else miniaturas.definirDocumento(documento, selecionada, previa.container.querySelector("canvas"));
             await mostrarPagina(sessaoDocumento.page, { propagarErro: true, vigente });
 
             if (!vigente()) return false;
