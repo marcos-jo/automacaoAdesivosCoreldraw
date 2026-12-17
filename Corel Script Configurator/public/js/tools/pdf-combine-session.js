@@ -2,6 +2,7 @@ import { conferirCatalogos, validarCamadas, recusarCamadas, chaveCamadas, copiar
 import { EncryptedPDFError, PDFDocument, PDFName, PDFSignature } from "/vendor/pdf-lib/pdf-lib.js";
 import { importarImagem, LIMITE_COMBINACAO } from "./pdf-image-import.js";
 import { exigirOperacaoSemAssinatura } from "./pdf-signatures.js";
+import { perfilUniao, exigirPerfisIguais, copiarPerfil, anexarMarcadores } from "./pdf-output-intent.js";
 import { exigirSerializacaoCompativel } from "./pdf-xref-policy.js";
 
 // Rascunho independente. O workspace só recebe o lote após Combinar.
@@ -29,7 +30,7 @@ export class PDFCombinacao {
                     const preparado = await this.executar('preparar', { bytes, nome: file.name }, { signal });
                     const source = { id: ++this.serial, name: file.name, type: extension.toUpperCase(),
                         previewBytes: preparado.previewBytes ?? bytes, size: bytes.length,
-                        total: preparado.paginas.length, diagnostico: preparado.diagnostico };
+                        perfil: preparado.perfil, total: preparado.paginas.length, diagnostico: preparado.diagnostico };
                     sources.push(source);
                     for (const pagina of preparado.paginas) pages.push({ ...pagina, id: ++this.serial, source });
                     continue;
@@ -49,7 +50,7 @@ export class PDFCombinacao {
                 exigirSerializacaoCompativel(pdf, "unir PDFs");
                 if (!pdf.getPageCount()) throw new Error("Documento sem páginas.");
                 validarCamadas(pdf);
-                if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
+                const perfil = await perfilUniao(pdf);
                 const form = pdf.catalog.get(PDFName.of("AcroForm"));
                 if (form && pdf.getForm().getFields().some(field => !(field instanceof PDFSignature))) {
                     throw new Error("Formulários exigem uma cópia para impressão conferida antes da combinação.");
@@ -64,7 +65,7 @@ export class PDFCombinacao {
                     if (widget.get(PDFName.of("FT"))?.toString() !== "/Sig") throw new Error("Campo de formulário sem suporte seguro à combinação. Prepare uma cópia para impressão conferida.");
                 }
                 const previewBytes = extension === "pdf" ? bytes : await pdf.save();
-                const source = { id: ++this.serial, name: file.name, type: extension.toUpperCase(), pdf, previewBytes, size: bytes.length, total: pdf.getPageCount() };
+                const source = { id: ++this.serial, name: file.name, type: extension.toUpperCase(), pdf, perfil, previewBytes, size: bytes.length, total: pdf.getPageCount() };
                 sources.push(source);
                 for (let index = 0; index < source.total; index++) {
                     const page = pdf.getPage(index), box = page.getCropBox();
@@ -76,6 +77,7 @@ export class PDFCombinacao {
                 throw Object.assign(new Error(error.message, { cause: error }), { codigo: error.codigo, arquivo: file.name, assinaturaDetectada: error.assinaturaDetectada });
             }
         }
+        exigirPerfisIguais([...this.sources, ...sources].map(source => source.perfil ?? null));
         this.sources.push(...sources);
         this.pages.push(...pages);
         this.size += sources.reduce((n, source) => n + source.size, 0);
@@ -97,6 +99,7 @@ export class PDFCombinacao {
     }
 
     async build() {
+        const perfis = [];
         const documentos = [];
         let origemComCamadas = false;
         for (const source of this.sources) {
@@ -108,15 +111,17 @@ export class PDFCombinacao {
                 if (origemComCamadas) recusarCamadas();
                 origemComCamadas = true;
             }
-            if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
+            perfis.push(await perfilUniao(pdf));
         }
         conferirCatalogos(documentos);
+        exigirPerfisIguais(perfis);
         if (!this.pages.length) throw new Error("Adicione pelo menos uma página.");
         if (this.executar) return this.executar('combinar', {
             fontes: this.sources.map(source => ({ id: source.id, bytes: source.previewBytes })),
             paginas: this.pages.map(page => ({ origem: page.source.id, index: page.index }))
         });
         const pdf = await PDFDocument.create();
+        copiarPerfil(this.sources[0].pdf, pdf);
         // Cada origem é copiada uma vez, mantendo recursos compartilhados entre suas páginas.
         const copied = new Map();
         for (const source of this.sources) {
@@ -127,6 +132,7 @@ export class PDFCombinacao {
             copied.set(source, new Map(indices.map((index, i) => [index, pages[i]])));
         }
         for (const page of this.pages) pdf.addPage(copied.get(page.source).get(page.index));
+        for (const [source, pages] of copied) anexarMarcadores(source.pdf, pdf, pages);
         const bytes = await pdf.save();
         if (bytes.length > LIMITE_COMBINACAO) throw new Error("O documento combinado ultrapassa 512 MiB.");
         return bytes;

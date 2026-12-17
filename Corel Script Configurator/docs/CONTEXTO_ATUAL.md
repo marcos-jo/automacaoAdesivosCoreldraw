@@ -1,5 +1,25 @@
 # 4PrintShops — Contexto Atual e Passagem de Trabalho
 
+## PDF-011 — união FOGRA51 concluída no checkout após 390519c
+
+A união recusava o ICC oficial de 2.195.228 bytes pelo limite de 16 KiB. pdf-output-intent.js agora reutiliza a validação de montagem para GTS_PDFX. Exceção de tamanho exato com SHA-256 oficial, quatro canais, declaração FOGRA51 e origens idênticas em tamanho original. Perfil externo sem redistribuição. Nenhuma conversão ou garantia PDF/X.
+
+Electron oculto com diálogos automatizados, Unir PDF > tamanho original > Combinar > Salvar cópia, f510.pdf e f511.pdf em ambas as ordens. Reabertura por pypdf e PDFium confirmou uma intenção, ICC idêntico ao oficial, vetores e dimensões 200×160 e 255×170 pt na ordem escolhida. Pixels iguais aos originais em tela e impressão simulada a 144 dpi. FOGRA51 + CGATS001 recusado na interface sem arquivo. 122 testes passaram, incluindo comuns, CGATS001, perfil ausente, corrompido e rótulo falso. Repetir em PowerShell com $env:TEST_PSO_V3_ICC="$env:LOCALAPPDATA/Temp/4ps-icc390/PSOcoated_v3.icc" e depois node --test tests/pdf-output-intent.test.mjs. Sem a variável, a prova PSO é omitida.
+
+Pausa sem commit, push, instalação ou envio. Impressão física e avaliação no RIP pendentes. Nenhuma ampliação para ICC comprimido ou outras estruturas.
+
+## PDF-011 — montagem vetorial com ICC no checkout após 390519c
+
+Step & Repeat, N-up e Livreto preservam uma intenção GTS_PDFX com ICC bruto validado CGATS001 ou PSO Coated v3/FOGRA51. Sem conversão, perfil padrão ou garantia PDF/X. União não ampliada para PSO. Electron oculto, nove saídas reabertas, 121 testes passaram. Sem commit, instalação ou impressão física. Próximo recorte sugerido: validar união de dois FOGRA51 idênticos antes de habilitá-la. Perfis comprimidos e combinações com outras estruturas continuam fora deste recorte.
+
+
+## PDF-011 — união de OutputIntents no checkout após 390519c
+
+O suporte local anterior aceitava GTS_PDFA1 e recusava GTS_PDFX. Em pdf-output-intent.js, primeira extensão para GTS_PDFX com CGATS001 do PDF.js (SHA-256 73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0), sem marcadores. Comparar classe, declaração e ICC. pdf-workspace.js exige tamanho original para união com perfil. pdf-feedback.js evita título repetido. Regressão em tests/pdf-output-intent.test.mjs. Sem conversão ou certificação PDF/X.
+
+Electron oculto do checkout, sintéticos em %LOCALAPPDATA%/Temp/4ps-icc390. Abrir PDF exibiu canvas para CGATS001, RGB e livre. Unir PDF > tamanho original > Combinar > Salvar cópia com a.pdf e b.pdf nas duas ordens e dois controles livres. PDFium a 144 dpi em tela e impressão e pypdf confirmaram pixels, ordem, MediaBox, comandos e bytes ICC iguais, controle sem perfil. Reverso reaberto na interface com duas páginas. Recusados RGB fora do recorte PDF/X, ICCs divergentes de mesma classe e mistura com livre. 108 testes passaram. Step & Repeat, N-up e Livreto bloqueados no motor por OutputIntents, sem validação completa dos diálogos. Próximo recorte sugerido: testar preservação do perfil em Step & Repeat isolado. Sem impressão física, instalação, commit ou push.
+
+
 ## Prova Corel 1.0.0-experimental.46
 
 Checkpoint local de abertura individual, miniatura e camadas validadas na união e nas três montagens. 118 testes no recorte Git. A prova usa também a prévia já entregue na .45 e identidade própria br.com.4printshops.provacorel46 em pasta extraída, sem Setup ou associação. 131 testes na fonte da prova. A versão da prova está no ASAR. Executável validado por --verify-distribution. Electron oculto com ASAR e diálogos automatizados abriu o sintético, uniu em tamanho original e gerou Step & Repeat. PDFium confirmou alternância tela/impressão. Sem impressão física ou instalação.

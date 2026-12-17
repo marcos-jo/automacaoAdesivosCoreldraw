@@ -5,6 +5,7 @@ export function mensagemPDF(erro, { uniao = false } = {}) {
         PDF_RESTRITO: ['PDF com restrições', 'O PDF abre para leitura, mas tem restrições de montagem, edição ou cópia.'],
         PDF_SENHA: ['PDF com senha', 'A abertura deste PDF exige senha.'],
         PDF_CRIPTOGRAFADO: ['PDF protegido', 'Este PDF usa uma proteção ainda não suportada. Remova-o da lista.'],
+        PDF_PERFIL_UNIAO: ['União com perfil ICC bloqueada', erro.message.replace(/^União com perfil ICC bloqueada\. /, '')],
         PDF_CAMADAS_INCOMPATIVEIS: ['Camadas incompatíveis', 'Este PDF tem camadas incompatíveis. Remova-o da lista.'],
         PDF_INVALIDO: ['PDF inválido ou incompatível', 'Não foi possível ler este arquivo. Solicite outra cópia.'],
         PDF_XREF_INCOMPATIVEL: ['Apenas visualização', uniao ? 'Este PDF não pode ser unido. Remova-o da lista.' : 'Este PDF permite apenas visualização. Edição e exportação bloqueadas.'],

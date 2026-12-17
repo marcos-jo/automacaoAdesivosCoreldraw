@@ -11,7 +11,7 @@ self.onmessage = async ({ data }) => {
             const [source] = draft.sources;
             const previewBytes = source.type === 'PDF' ? undefined : source.previewBytes;
             self.postMessage({ resultado: {
-                previewBytes,
+                perfil: source.perfil, previewBytes,
                 paginas: draft.pages.map(({ index, width, height }) => ({ index, width, height })),
                 diagnostico: diagnosticarAssinaturas(source.pdf, { tamanhoArquivo: source.size })
             } }, previewBytes ? [previewBytes.buffer] : []);

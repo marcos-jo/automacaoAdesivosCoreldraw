@@ -20,6 +20,7 @@ async function carregar(caminho, caminhos) {
     let codigo = await readFile(new URL(caminho, import.meta.url), "utf8");
     codigo = codigo.replaceAll('"./pdf-combine-layers.js"', JSON.stringify(url("../public/js/tools/pdf-combine-layers.js")));
     codigo = codigo.replaceAll('"/vendor/pdf-lib/pdf-lib.js"', JSON.stringify(biblioteca));
+    codigo = codigo.replaceAll('"./pdf-output-intent.js"', JSON.stringify(url("../public/js/tools/pdf-output-intent.js")));
     codigo = codigo.replaceAll('"./pdf-feedback.js"', JSON.stringify(url("../public/js/tools/pdf-feedback.js")));
     codigo = codigo.replaceAll('"./pdf-xref-policy.js"', JSON.stringify(url("../public/js/tools/pdf-xref-policy.js")));
     for (const [origem, destino] of Object.entries(caminhos)) {

@@ -11,6 +11,7 @@ import { diagnosticarAssinaturas, exigirOperacaoSemAssinatura, assinaturaImpedeA
 import { reconstruirCopiaImpressao, cancelarImpressao } from "./pdf-print-copy.js";
 import { validarEstruturaRecorte, conferirEstruturaRecorte } from "./pdf-crop-structure.js";
 import { conferirCatalogos, validarCamadas, copiarPaginasComCamadas, chaveCamadas, recusarCamadas } from "./pdf-combine-layers.js";
+import { perfilUniao, exigirPerfisIguais, copiarPerfil, anexarMarcadores } from "./pdf-output-intent.js";
 import { diagnosticarSerializacao, exigirSerializacaoCompativel } from "./pdf-xref-policy.js";
 
 const recortadosComEstrutura = new WeakSet();
@@ -163,10 +164,11 @@ export class PDFWorkspace {
 
             const documentos = preparadas.map(item => item.origem);
             if (this.pdf && !substituir) documentos.unshift(resultado);
-            for (const pdf of documentos) if (pdf.catalog.has(PDFName.of("OutputIntents"))) throw new Error("PDF com intenção de saída/perfil de impressão. A combinação ainda não preserva esse perfil global com segurança.");
+            exigirPerfisIguais(await Promise.all(documentos.map(perfilUniao)), ajuste);
             conferirCatalogos(documentos);
             const camadas = documentos.filter(validarCamadas).length;
             if (camadas > 1 || (camadas && ajuste !== "original")) recusarCamadas();
+            copiarPerfil(documentos[0], resultado);
 
             let adicionadas = 0;
             const origens = substituir ? [] : [...this.origensAssinaturas];
@@ -186,6 +188,7 @@ export class PDFWorkspace {
                     for (const pagina of paginas) {
                         resultado.addPage(pagina);
                     }
+                    anexarMarcadores(origem, resultado, new Map(paginas.map((page, index) => [index, page])));
                     if (fontes && arquivos.length === 1) {
                         for (const fonte of fontes) origens.push(origemAssinaturas(fonte.pdf, fonte.tamanho, fonte.nome,
                             fonte.indices.map(index => index < 0 ? undefined : paginas[index]?.ref.toString()), fonte.diagnostico));

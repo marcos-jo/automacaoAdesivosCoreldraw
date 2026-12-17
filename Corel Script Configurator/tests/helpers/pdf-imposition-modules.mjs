@@ -11,4 +11,5 @@ let engine=await readFile(new URL('../../public/js/tools/pdf-imposition-engine.j
 engine=engine.replace("'/vendor/pdf-lib/pdf-lib.js'",JSON.stringify(lib)).replace("'./pdf-imposition-layout.js'",JSON.stringify(new URL('../../public/js/tools/pdf-imposition-layout.js',import.meta.url).href)).replace("'./pdf-imposition-bounds.js'",JSON.stringify(new URL('../../public/js/tools/pdf-imposition-bounds.js',import.meta.url).href)).replace("'./pdf-imposition-compatibility.js'",JSON.stringify(compatibilityUrl));
 engine=engine.replace("'./pdf-booklet-layout.js'",JSON.stringify(new URL('../../public/js/tools/pdf-booklet-layout.js',import.meta.url).href));
 engine=engine.replace('"./pdf-combine-layers.js"',JSON.stringify(new URL('../../public/js/tools/pdf-combine-layers.js',import.meta.url).href));
+engine=engine.replace('"./pdf-output-intent.js"',JSON.stringify(new URL('../../public/js/tools/pdf-output-intent.js',import.meta.url).href));
 export const {gerarMontagem}=await import(module(engine));

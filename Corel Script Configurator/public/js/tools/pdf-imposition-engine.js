@@ -1,3 +1,4 @@
+import {perfilMontagem, copiarPerfil} from "./pdf-output-intent.js";
 import {validarCamadas, chaveCamadas} from "./pdf-combine-layers.js";
 import {PDFPage, PDFDocument, PDFName, PDFArray, PDFNumber, PDFObjectCopier, degrees, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath} from '/vendor/pdf-lib/pdf-lib.js';
 import {planejarMontagem, mmParaPt} from './pdf-imposition-layout.js';
@@ -19,7 +20,17 @@ export async function gerarMontagem(bytes,config,{signal,previsualizarExcesso=fa
     const source=await PDFDocument.load(new Uint8Array(bytes));
     const compatibility=diagnosticarMontagem(source);
     const camadas = source.catalog.has(chaveCamadas);
-    if (camadas && ['repeat', 'nup', 'livreto'].includes(config.modo) && compatibility.bloqueios.length === 1 &&
+    if (source.catalog.has(PDFName.of("OutputIntents")) && ['repeat','nup','livreto'].includes(config.modo) &&
+        compatibility.bloqueios.length === 1 && compatibility.bloqueios[0].codigo === 'OutputIntents' &&
+        !compatibility.removiveis.length) {
+        try {
+            await perfilMontagem(source);
+            cancel(signal);
+        } catch (erro) {
+            if (erro.codigo !== 'PDF_PERFIL_UNIAO') throw erro;
+            throw new PDFMontagemCompatibilidadeErro(compatibility);
+        }
+    } else if (camadas && ['repeat', 'nup', 'livreto'].includes(config.modo) && compatibility.bloqueios.length === 1 &&
         compatibility.bloqueios[0].codigo === 'OCProperties' &&
         compatibility.removiveis.every(item => ['marcadores', 'destinos'].includes(item.codigo))) {
         try {
@@ -75,6 +86,7 @@ export async function gerarMontagem(bytes,config,{signal,previsualizarExcesso=fa
 async function materializar(plan,source,infos,signal){
     const output=await PDFDocument.create(),copier=PDFObjectCopier.for(source.context,output.context),cache=new Map();
     const camadas = source.catalog.has(chaveCamadas);
+    copiarPerfil(source, output);
     if (camadas) output.catalog.set(chaveCamadas, copier.copy(source.catalog.get(chaveCamadas)));
     for(let i=0;i<plan.folhas.length;i++){
         cancel(signal);const sheet=output.addPage([mmParaPt(plan.folha.largura),mmParaPt(plan.folha.altura)]);
